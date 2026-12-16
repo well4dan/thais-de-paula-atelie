@@ -391,6 +391,14 @@
 
 ---
 
+### [LOG-027] Correção de `.vercelignore` (`/data/` + `!/js/data/`) que bloqueava Hero, Login e API na Vercel
+* **Causa raiz detectada ao vivo em `https://thais-de-paula-atelie.vercel.app/`:** a regra `data/` sem `/` inicial no [.vercelignore](.vercelignore) ignorava qualquer diretório chamado `data/` no upload da Vercel — incluindo [js/data/seed.js](js/data/seed.js) e [js/data/demo-orders.js](js/data/demo-orders.js). Como `/js/main.js` e `/js/home.js` importam `./store.js` (que faz import estático de `./data/seed.js` e `./data/demo-orders.js`), todo o bundle ES do navegador abortava com 404 (desligando `initMotion()` da hero, `initAuthHeader()`, `initCart()` e vitrine), e a Serverless Function `api/index.mjs` quebrava com 500 porque `server/pg-pool.mjs` também importa `../js/data/seed.js`.
+* **Correção ([.vercelignore](.vercelignore), [scripts/build-vercel.mjs](scripts/build-vercel.mjs), [tests/vercel-adapter.test.mjs](tests/vercel-adapter.test.mjs)):**
+  * Todas as exclusões em `.vercelignore` ancoradas na raiz (`/data/`, `/dist/`, `/tests/`, etc.) + inclusão explícita `!/js/data/`.
+  * Adicionada checagem pós-build em `scripts/build-vercel.mjs` para falhar imediatamente se `js/data/*`, `js/vendor/*` ou `painel-tp/index.html` faltarem em `dist/`, além de asserções no teste `tests/vercel-adapter.test.mjs`.
+
+---
+
 ## ✅ Checklist de Pendências (ordem de prioridade)
 - [x] 🔴 Recalcular preço, desconto e frete no servidor em `POST /api/v1/store/orders` (veto V7 FECHADO no LOG-014).
 - [x] 🔴 Receptor de Webhooks com verificação criptográfica (`asaas-access-token` / HMAC-SHA256) e idempotência no PostgreSQL (LOG-014).

@@ -34,6 +34,15 @@ const PUBLIC_FILES = [
 
 const PUBLIC_DIRS = ["css", "js", "img", "fonts", "painel-tp"];
 
+const REQUIRED_DIST_FILES = [
+  "js/data/seed.js",
+  "js/data/demo-orders.js",
+  "js/vendor/gsap.min.js",
+  "js/vendor/ScrollTrigger.min.js",
+  "js/vendor/lenis.min.js",
+  "painel-tp/index.html",
+];
+
 export function buildPublicDist({ rootDir = ROOT, distDir = DIST } = {}) {
   fs.rmSync(distDir, { recursive: true, force: true });
   fs.mkdirSync(distDir, { recursive: true });
@@ -56,6 +65,12 @@ export function buildPublicDist({ rootDir = ROOT, distDir = DIST } = {}) {
     }
     fs.cpSync(src, path.join(distDir, dir), { recursive: true });
     copied += 1;
+  }
+
+  for (const rel of REQUIRED_DIST_FILES) {
+    if (!fs.existsSync(path.join(distDir, rel))) {
+      throw new Error(`Arquivo crítico ausente após build em dist/: ${rel}`);
+    }
   }
 
   return { copied, distDir };

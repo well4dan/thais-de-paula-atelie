@@ -28,6 +28,14 @@ test("Adaptador Vercel Unificado (Estáticos dist/ + API Serverless no mesmo dom
     assert.equal(fs.existsSync(path.join(distDir, "index.html")), true);
     assert.equal(fs.existsSync(path.join(distDir, "painel-tp", "index.html")), true);
     assert.equal(fs.existsSync(path.join(distDir, "js", "site-content.js")), true);
+    assert.equal(fs.existsSync(path.join(distDir, "js", "data", "seed.js")), true);
+    assert.equal(fs.existsSync(path.join(distDir, "js", "data", "demo-orders.js")), true);
+    assert.equal(fs.existsSync(path.join(distDir, "js", "vendor", "gsap.min.js")), true);
+
+    const vercelIgnore = fs.readFileSync(path.join(process.cwd(), ".vercelignore"), "utf8");
+    assert.equal(/^data\/?$/m.test(vercelIgnore), false, ".vercelignore não deve usar 'data/' sem '/' inicial");
+    assert.equal(/^\/data\/$/m.test(vercelIgnore), true, ".vercelignore deve ancorar '/data/' na raiz");
+    assert.equal(/^!\/js\/data\/$/m.test(vercelIgnore), true, ".vercelignore deve preservar '!/js/data/'");
 
     for (const secretPath of ["server", "supabase", "tests", "docs", "scripts", "api", "server.mjs", "package.json", ".env"]) {
       assert.equal(fs.existsSync(path.join(distDir, secretPath)), false, `${secretPath} não deve ir para dist/`);
