@@ -1,4 +1,4 @@
-// Checkout completo com entrega e pagamento simulado (Pix, Cartão de teste, Boleto).
+// Checkout completo com entrega, frete condicional por CEP, cupom com remoção e pagamento simulado.
 
 import { $, $$, h, icon, clear, toast } from "./dom.js";
 import { money, maskPhone, maskCep, maskCpf, isValidCpf, maskCard, maskExpiry, luhnValid, cardBrand, isEmail, onlyDigits } from "./format.js";
@@ -8,14 +8,28 @@ import { fakePixCode, fakeBoletoLine, renderFakeQrSvg, renderBarcode } from "./p
 import { fetchCurrentUser } from "./auth-client.js";
 import { bindCepLookup } from "./cep-client.js";
 
+function makeIdempotencyKey() {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return `ck_${crypto.randomUUID().replace(/-/g, "")}`;
+  }
+  return `ck_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}`;
+}
+
 const state = {
   shippingMethod: "retirada",
   payMethod: "pix",
   couponCode: "",
   serverCouponError: "",
+  serverCouponVerified: false,
   loggedUserHasCpf: false,
   serverShippingQuote: null,
+  isSubmitting: false,
+  idempotencyKey: makeIdempotencyKey(),
 };
+
+function hasValidCep() {
+  return onlyDigits($("#c-cep")?.value || "").length === 8;
+}
 
 function currentCustomerHint() {
   return {
@@ -32,22 +46,64 @@ function currentShippingDestination() {
   };
 }
 
+function syncAddressFields() {
+  const addr = $("#address-fields");
+  const isDelivery = state.shippingMethod === "envio";
+  if (addr) addr.hidden = !isDelivery;
+  const requiredIds = ["c-cep", "c-city", "c-street", "c-number"];
+  for (const el of addr ? addr.querySelectorAll("input, select") : []) {
+    el.disabled = !isDelivery;
+    if (requiredIds.includes(el.id)) {
+      if (isDelivery) el.setAttribute("required", "");
+      else el.removeAttribute("required");
+    }
+    if (!isDelivery) {
+      el.removeAttribute("aria-invalid");
+      const err = $(`#err-${el.id}`);
+      if (err) err.textContent = "";
+    }
+  }
+}
+
+function syncCouponButtons() {
+  const removeBtn = $("#remove-coupon");
+  if (removeBtn) {
+    removeBtn.hidden = !state.couponCode && !($("#coupon-input")?.value || "").trim();
+  }
+}
+
 function renderSummary() {
   const box = clear($("#checkout-summary"));
+  const cfg = store.settings();
+  const cepValid = hasValidCep();
+  const dest = state.shippingMethod === "envio" && cepValid ? currentShippingDestination() : null;
+  const serverQuote = state.shippingMethod === "envio" && cepValid ? state.serverShippingQuote : null;
+
   const totals = store.computeTotals({
     couponCode: state.couponCode,
     shippingMethod: state.shippingMethod,
-    shippingDestination: currentShippingDestination(),
-    serverShippingQuote: state.serverShippingQuote,
+    shippingDestination: dest,
+    serverShippingQuote: serverQuote,
     customer: currentCustomerHint(),
     serverCouponError: state.serverCouponError,
+    serverCouponVerified: state.serverCouponVerified,
   });
 
   const shipInfoEl = $("#shipping-quote-info");
-  if (shipInfoEl && state.shippingMethod === "envio" && totals.shippingQuote) {
-    const q = totals.shippingQuote;
-    const daysText = q.estimatedDays ? ` (estimativa: ${q.estimatedDays} dia${q.estimatedDays > 1 ? "s" : ""} úteis após produção)` : "";
-    shipInfoEl.textContent = `Modalidade identificada: ${q.serviceLabel} - ${money(q.priceCents)}${daysText}`;
+  if (shipInfoEl) {
+    if (state.shippingMethod !== "envio") {
+      shipInfoEl.textContent = "";
+    } else if (!cepValid) {
+      shipInfoEl.textContent = `Informe um CEP válido (8 dígitos) para calcular valor e prazo de entrega. Frete grátis para envio a partir de ${money(cfg.freeShippingMin)}.`;
+    } else if (totals.shippingQuote && !totals.shippingQuote.pendingCep) {
+      const q = totals.shippingQuote;
+      const isSim = q.provider === "sandbox_sim";
+      const valTxt = q.freeShippingApplied ? `Grátis (pedido a partir de ${money(cfg.freeShippingMin)})` : money(q.priceCents);
+      const daysTxt = q.estimatedDays
+        ? ` | Transporte ${isSim ? "(estimativa de demonstração)" : "estimado"}: ${q.estimatedDays} dia${q.estimatedDays > 1 ? "s" : ""} útil(eis) após preparo`
+        : "";
+      shipInfoEl.textContent = `Modalidade identificada: ${q.serviceLabel} - ${valTxt}${daysTxt}.`;
+    }
   }
 
   if (!totals.rows.length) {
@@ -56,15 +112,16 @@ function renderSummary() {
       h("h3", { text: "Seu carrinho está vazio" }),
       h("a", { class: "btn btn--plain", href: "/loja.html" }, "Escolher produtos")));
     $("#checkout-submit")?.setAttribute("disabled", "true");
+    syncCouponButtons();
     return totals;
   }
-  $("#checkout-submit")?.removeAttribute("disabled");
+  if (!state.isSubmitting) $("#checkout-submit")?.removeAttribute("disabled");
 
   const list = h("div", {});
   for (const r of totals.rows) {
     const sum = selectionsSummary(r.product, r.item.selections);
     list.append(h("div", { class: "cart-item" },
-      h("img", { class: "cart-item__img", src: r.item.photo || r.product.image, alt: "", width: 76, height: 76 }),
+      h("img", { class: "cart-item__img", src: r.item.photo || r.product.image, alt: r.product.name, width: 76, height: 76 }),
       h("div", {},
         h("p", { class: "cart-item__name", text: `${r.item.qty}x ${r.product.name}` }),
         sum ? h("p", { class: "cart-item__opts", text: sum }) : null,
@@ -73,18 +130,50 @@ function renderSummary() {
 
   const couponHint = $("#coupon-feedback");
   if (couponHint) {
-    couponHint.textContent = totals.couponError || (totals.coupon ? `Cupom ${totals.coupon.code} aplicado!` : "Dica de demonstração: teste o cupom BEMVINDA10");
-    couponHint.style.color = totals.couponError ? "var(--danger)" : "var(--ink-2)";
+    couponHint.textContent = totals.couponError || (totals.coupon ? `Cupom ${totals.coupon.code} aplicado (-${money(totals.discount)})!` : "Dica de demonstração: teste o cupom BEMVINDA10");
+    couponHint.style.color = totals.couponError ? "var(--danger)" : totals.coupon ? "var(--sage-deep)" : "var(--ink-2)";
   }
+  syncCouponButtons();
+
+  const waitingCep = state.shippingMethod === "envio" && (!cepValid || totals.shippingQuote?.pendingCep);
+  const deliveryDays = !waitingCep && state.shippingMethod === "envio" ? Number(totals.shippingQuote?.estimatedDays || 0) : 0;
+  const deliveryText = waitingCep
+    ? "A calcular (informe o CEP)"
+    : totals.shipping === 0
+      ? state.shippingMethod === "envio"
+        ? "Grátis (acima de R$ 199,00)"
+        : "Grátis (Retirada no ateliê)"
+      : money(totals.shipping);
+
+  const freeMissing = Math.max(0, Number(cfg.freeShippingMin || 19900) - totals.subtotal);
+  const freeRuleText = freeMissing > 0
+    ? `Frete grátis para envio em pedidos a partir de ${money(cfg.freeShippingMin)} (faltam ${money(freeMissing)}).`
+    : `Este pedido já atinge o valor mínimo (${money(cfg.freeShippingMin)}) para frete grátis no envio.`;
+
+  const leadElements = [
+    h("p", { class: "field__hint", text: `Preparo no ateliê: até ${totals.maxLead} dia${totals.maxLead > 1 ? "s" : ""} úteis.` }),
+  ];
+  if (state.shippingMethod === "envio") {
+    if (waitingCep) {
+      leadElements.push(h("p", { class: "field__hint", text: "Prazo de transporte: calculado após informar o CEP." }));
+    } else {
+      const simTag = totals.shippingQuote?.provider === "sandbox_sim" ? " (estimativa de demonstração)" : "";
+      leadElements.push(
+        h("p", { class: "field__hint", text: `Transporte${simTag}: ${deliveryDays} dia${deliveryDays > 1 ? "s" : ""} úteis.` }),
+        h("p", { class: "field__hint", style: "font-weight:600", text: `Prazo total estimado: até ${totals.maxLead + deliveryDays} dias úteis.` })
+      );
+    }
+  }
+  leadElements.push(h("p", { class: "field__hint", text: freeRuleText }));
 
   box.append(
     list,
     h("div", { style: "display:grid;gap:0.5rem;padding-top:1rem;border-top:1px solid var(--line)" },
       h("div", { class: "drawer__row" }, h("span", { text: "Subtotal" }), h("span", { text: money(totals.subtotal) })),
-      totals.discount > 0 ? h("div", { class: "drawer__row" }, h("span", { text: "Desconto" }), h("span", { text: `- ${money(totals.discount)}` })) : null,
-      h("div", { class: "drawer__row" }, h("span", { text: "Entrega" }), h("span", { text: totals.shipping === 0 ? "Grátis" : money(totals.shipping) })),
-      h("div", { class: "drawer__row drawer__row--total" }, h("span", { text: "Total" }), h("span", { text: money(totals.total) })),
-      h("p", { class: "field__hint", text: `Prazo estimado: até ${totals.maxLead} dias úteis.` })));
+      totals.discount > 0 ? h("div", { class: "drawer__row" }, h("span", { text: `Desconto (${totals.coupon?.code || ""})` }), h("span", { text: `- ${money(totals.discount)}` })) : null,
+      h("div", { class: "drawer__row" }, h("span", { text: "Entrega" }), h("span", { text: deliveryText })),
+      h("div", { class: "drawer__row drawer__row--total" }, h("span", { text: waitingCep ? "Total parcial" : "Total" }), h("span", { text: money(totals.total) })),
+      ...leadElements));
 
   renderPayPanel(totals);
   return totals;
@@ -166,10 +255,9 @@ function validateForm() {
   const email = $("#c-email").value.trim();
   const phone = onlyDigits($("#c-phone").value);
   ok = setErr("c-name", name.length < 3 ? "Informe seu nome completo." : "") && ok;
+  // Modo demonstração: CPF é opcional no checkout; se preenchido, valida os 11 dígitos
   if (cpfDigits.length > 0) {
     ok = setErr("c-cpf", !isValidCpf(cpfDigits) ? "CPF inválido. Confira os 11 dígitos." : "") && ok;
-  } else if (!state.loggedUserHasCpf) {
-    ok = setErr("c-cpf", "Informe seu CPF para emissão da cobrança.") && ok;
   } else {
     ok = setErr("c-cpf", "") && ok;
   }
@@ -181,6 +269,11 @@ function validateForm() {
     ok = setErr("c-street", $("#c-street").value.trim().length < 3 ? "Informe a rua." : "") && ok;
     ok = setErr("c-number", !$("#c-number").value.trim() ? "Informe o número." : "") && ok;
     ok = setErr("c-city", $("#c-city").value.trim().length < 2 ? "Informe a cidade." : "") && ok;
+  } else {
+    setErr("c-cep", "");
+    setErr("c-street", "");
+    setErr("c-number", "");
+    setErr("c-city", "");
   }
 
   if (state.payMethod === "cartao") {
@@ -193,12 +286,13 @@ function validateForm() {
 }
 
 async function refreshShippingQuote() {
-  if (state.shippingMethod !== "envio") {
+  if (state.shippingMethod !== "envio" || !hasValidCep()) {
     state.serverShippingQuote = null;
     renderSummary();
     return;
   }
   const dest = currentShippingDestination();
+  const baseTotals = store.computeTotals({ shippingMethod: "retirada" });
   const itemsCount = store.cartCount();
   const quote = await store.quoteShippingOnServer({
     method: "envio",
@@ -206,6 +300,7 @@ async function refreshShippingQuote() {
     city: dest.city,
     uf: dest.uf,
     itemsCount,
+    subtotal: baseTotals.subtotal,
   });
   state.serverShippingQuote = quote;
   renderSummary();
@@ -222,6 +317,12 @@ bindCepLookup({
   numberSelector: "#c-number",
   onAddressFilled: () => refreshShippingQuote(),
 });
+$("#c-cep")?.addEventListener("input", () => {
+  if (!hasValidCep()) {
+    state.serverShippingQuote = null;
+    renderSummary();
+  }
+});
 $("#c-city")?.addEventListener("input", () => {
   state.serverShippingQuote = null;
   renderSummary();
@@ -233,8 +334,7 @@ $$("[data-ship-method]").forEach((btn) => {
   btn.addEventListener("click", () => {
     state.shippingMethod = btn.dataset.shipMethod;
     $$("[data-ship-method]").forEach((b) => b.setAttribute("aria-pressed", String(b === btn)));
-    const addr = $("#address-fields");
-    if (addr) addr.hidden = state.shippingMethod !== "envio";
+    syncAddressFields();
     refreshShippingQuote();
   });
 });
@@ -249,6 +349,7 @@ $$("[data-pay-method]").forEach((btn) => {
 
 async function checkCouponWithServer() {
   state.serverCouponError = "";
+  state.serverCouponVerified = false;
   const code = state.couponCode;
   if (!code) {
     renderSummary();
@@ -264,13 +365,37 @@ async function checkCouponWithServer() {
   });
   if (!check.ok) {
     state.serverCouponError = check.message || "Cupom bloqueado para este cadastro.";
+  } else if (!check.offline) {
+    state.serverCouponVerified = true;
   }
   renderSummary();
 }
 
 $("#apply-coupon")?.addEventListener("click", () => {
-  state.couponCode = ($("#coupon-input")?.value || "").trim();
+  const code = ($("#coupon-input")?.value || "").trim().toUpperCase();
+  if (!code) {
+    toast("Digite um código de cupom para aplicar.", "error");
+    return;
+  }
+  state.couponCode = code;
+  if ($("#coupon-input")) $("#coupon-input").value = code;
   checkCouponWithServer();
+});
+
+$("#remove-coupon")?.addEventListener("click", () => {
+  state.couponCode = "";
+  state.serverCouponError = "";
+  state.serverCouponVerified = false;
+  if ($("#coupon-input")) $("#coupon-input").value = "";
+  renderSummary();
+  toast("Cupom removido.");
+});
+
+$("#coupon-input")?.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") {
+    e.preventDefault();
+    $("#apply-coupon")?.click();
+  }
 });
 
 $("#c-email")?.addEventListener("change", () => {
@@ -282,7 +407,7 @@ $("#c-phone")?.addEventListener("change", () => {
 
 $("#checkout-form")?.addEventListener("submit", async (e) => {
   e.preventDefault();
-  // Honeypot anti-bot
+  if (state.isSubmitting) return;
   if ($("#c-website")?.value) return;
   if (!validateForm()) {
     toast("Confira os campos destacados.", "error");
@@ -318,23 +443,40 @@ $("#checkout-form")?.addEventListener("submit", async (e) => {
   }
 
   const btnSubmit = $("#checkout-submit");
+  state.isSubmitting = true;
   if (btnSubmit) btnSubmit.setAttribute("disabled", "true");
   try {
-    const order = await store.createOrder({ customer, shipping, payment, couponCode: state.couponCode });
-    location.href = `/pedido.html?id=${encodeURIComponent(order.id)}`;
+    const order = await store.createOrder({
+      customer,
+      shipping,
+      payment,
+      couponCode: state.couponCode,
+      idempotencyKey: state.idempotencyKey,
+      serverCouponVerified: state.serverCouponVerified,
+    });
+    try {
+      sessionStorage.setItem(`tp:just-ordered:${order.id}`, JSON.stringify(order));
+    } catch {
+      // Sem sessionStorage segue com redirecionamento
+    }
+    location.href = `/pedido.html?id=${encodeURIComponent(order.id)}&confirmado=1`;
   } catch (err) {
     if (err.code && String(err.code).startsWith("COUPON")) {
       state.serverCouponError = err.message;
       renderSummary();
     }
-    toast(err.message, "error");
-  } finally {
+    toast(err.message || "Não foi possível concluir o pedido. Tente novamente.", "error");
+    state.isSubmitting = false;
     if (btnSubmit) btnSubmit.removeAttribute("disabled");
   }
 });
 
+syncAddressFields();
 renderSummary();
-window.addEventListener("tp:cart", renderSummary);
+window.addEventListener("tp:cart", () => {
+  state.idempotencyKey = makeIdempotencyKey();
+  renderSummary();
+});
 
 fetchCurrentUser().then((user) => {
   if (!user) return;
@@ -343,7 +485,6 @@ fetchCurrentUser().then((user) => {
   if ($("#c-phone") && !$("#c-phone").value) $("#c-phone").value = maskPhone(user.phone || "");
   if (user.cpfMasked && $("#c-cpf")) {
     state.loggedUserHasCpf = true;
-    $("#c-cpf").removeAttribute("required");
     $("#c-cpf").placeholder = `${user.cpfMasked} (salvo na conta)`;
   }
   if (user.address) {

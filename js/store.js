@@ -114,7 +114,7 @@ export function init() {
     write(KEYS.products, clone(PRODUCTS));
     write(KEYS.coupons, clone(COUPONS));
     write(KEYS.settings, clone(SETTINGS));
-    write(KEYS.orders, buildDemoOrders(PRODUCTS));
+    write(KEYS.orders, []);
     write(KEYS.seeded, true);
   } else {
     const existing = read(KEYS.products, []);
@@ -127,9 +127,17 @@ export function init() {
   pullFromPostgres();
 }
 
+export function ensureDemoOrdersForAdmin() {
+  const existing = read(KEYS.orders, []);
+  if (!existing.length) {
+    write(KEYS.orders, buildDemoOrders(PRODUCTS));
+  }
+}
+
 export async function resetDemo() {
   Object.values(KEYS).forEach((k) => localStorage.removeItem(NS + k));
   init();
+  ensureDemoOrdersForAdmin();
   if (!adminCsrfToken) return;
   try {
     const res = await fetch("/api/v1/store/reset", { method: "POST", headers: apiHeaders("POST"), credentials: "same-origin" });
@@ -309,38 +317,48 @@ function normalizeCityLocal(city = "") {
     .toLowerCase();
 }
 
-export function classifyShippingLocal({ method = "retirada", cep = "", city = "", uf = "", itemsCount = 1 } = {}, cfg = settings()) {
+export function classifyShippingLocal({ method = "retirada", cep = "", city = "", uf = "", itemsCount = 1, subtotal = 0 } = {}, cfg = settings()) {
   if (method !== "envio") {
     return { carrier: "retirada", serviceLabel: "Retirada combinada pelo WhatsApp", priceCents: 0, estimatedDays: 0 };
   }
   const normCity = normalizeCityLocal(city);
-  const cepNum = Number(String(cep || "").replace(/\D+/g, ""));
+  const cepDigits = String(cep || "").replace(/\D+/g, "");
+  if (cepDigits.length !== 8 && !normCity) {
+    return { carrier: "pending", serviceLabel: "Informe o CEP para calcular o frete", priceCents: 0, estimatedDays: 0, pendingCep: true };
+  }
+  const cepNum = Number(cepDigits || 0);
+  let quote = null;
   if (normCity === "cambe" || (!normCity && cepNum >= 86180000 && cepNum <= 86199999) || (normCity !== "londrina" && cepNum >= 86180000 && cepNum <= 86199999)) {
-    return { carrier: "motoboy_cambe", serviceLabel: "Entrega via Motoboy (Cambé)", priceCents: Number(cfg.motoboyCambe ?? 1000), estimatedDays: 1 };
+    quote = { carrier: "motoboy_cambe", serviceLabel: "Entrega via Motoboy (Cambé)", priceCents: Number(cfg.motoboyCambe ?? 1000), estimatedDays: 1 };
+  } else if (normCity === "londrina" || (!normCity && cepNum >= 86000000 && cepNum <= 86124999)) {
+    quote = { carrier: "motoboy_londrina", serviceLabel: "Entrega via Motoboy (Londrina)", priceCents: Number(cfg.motoboyLondrina ?? 2000), estimatedDays: 1 };
+  } else {
+    const cleanUf = String(uf || "").trim().toUpperCase();
+    const prefix2 = Math.floor(cepNum / 1000000);
+    const extraUnits = Math.max(0, Number(itemsCount || 1) - 2) * 200;
+    let baseCents = 3490;
+    let estimatedDays = 7;
+    if (cleanUf === "PR" || (prefix2 >= 80 && prefix2 <= 87)) {
+      baseCents = 1890;
+      estimatedDays = 3;
+    } else if (["SP", "SC", "RS"].includes(cleanUf) || (prefix2 >= 1 && prefix2 <= 19) || (prefix2 >= 88 && prefix2 <= 99)) {
+      baseCents = 2390;
+      estimatedDays = 4;
+    } else if (["RJ", "MG", "ES", "MS", "MT", "GO", "DF"].includes(cleanUf) || (prefix2 >= 20 && prefix2 <= 39) || (prefix2 >= 70 && prefix2 <= 79)) {
+      baseCents = 2890;
+      estimatedDays = 5;
+    }
+    quote = { carrier: "loggi", serviceLabel: "Transportadora Loggi", priceCents: baseCents + extraUnits, estimatedDays };
   }
-  if (normCity === "londrina" || (!normCity && cepNum >= 86000000 && cepNum <= 86124999)) {
-    return { carrier: "motoboy_londrina", serviceLabel: "Entrega via Motoboy (Londrina)", priceCents: Number(cfg.motoboyLondrina ?? 2000), estimatedDays: 1 };
+  const freeMin = Number(cfg.freeShippingMin ?? 19900);
+  if (freeMin > 0 && Number(subtotal || 0) >= freeMin) {
+    return { ...quote, originalPriceCents: quote.priceCents, priceCents: 0, freeShippingApplied: true };
   }
-  const cleanUf = String(uf || "").trim().toUpperCase();
-  const prefix2 = Math.floor(cepNum / 1000000);
-  const extraUnits = Math.max(0, Number(itemsCount || 1) - 2) * 200;
-  let baseCents = 3490;
-  let estimatedDays = 7;
-  if (cleanUf === "PR" || (prefix2 >= 80 && prefix2 <= 87)) {
-    baseCents = 1890;
-    estimatedDays = 3;
-  } else if (["SP", "SC", "RS"].includes(cleanUf) || (prefix2 >= 1 && prefix2 <= 19) || (prefix2 >= 88 && prefix2 <= 99)) {
-    baseCents = 2390;
-    estimatedDays = 4;
-  } else if (["RJ", "MG", "ES", "MS", "MT", "GO", "DF"].includes(cleanUf) || (prefix2 >= 20 && prefix2 <= 39) || (prefix2 >= 70 && prefix2 <= 79)) {
-    baseCents = 2890;
-    estimatedDays = 5;
-  }
-  return { carrier: "loggi", serviceLabel: "Transportadora Loggi", priceCents: baseCents + extraUnits, estimatedDays };
+  return quote;
 }
 
 /* Totais */
-export function computeTotals({ items = cart(), couponCode = "", shippingMethod = "retirada", shippingDestination = null, serverShippingQuote = null, customer = null, serverCouponError = "" } = {}) {
+export function computeTotals({ items = cart(), couponCode = "", shippingMethod = "retirada", shippingDestination = null, serverShippingQuote = null, customer = null, serverCouponError = "", serverCouponVerified = false } = {}) {
   const cfg = settings();
   const errors = [];
   const rows = [];
@@ -366,7 +384,7 @@ export function computeTotals({ items = cart(), couponCode = "", shippingMethod 
     } else if (subtotal < coupon.minOrder) {
       couponError = `Cupom válido para pedidos a partir de ${(coupon.minOrder / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}.`;
       coupon = null;
-    } else if (customer) {
+    } else if (customer && !serverCouponVerified) {
       const myRealOrders = read(KEYS.orders, []).filter((o) => matchesCustomerOrder(o, customer.email, customer.phone));
       if (coupon.singleUsePerCustomer !== false && myRealOrders.some((o) => String(o.coupon || "").toUpperCase() === coupon.code)) {
         couponError = `O cupom ${coupon.code} já foi utilizado por você e não pode ser reaplicado.`;
@@ -387,20 +405,21 @@ export function computeTotals({ items = cart(), couponCode = "", shippingMethod 
     city: shippingDestination?.city || "",
     uf: shippingDestination?.uf || "",
     itemsCount,
+    subtotal,
   }, cfg);
   const shipping = shippingQuote.priceCents;
   const maxLead = rows.reduce((m, r) => Math.max(m, r.product.mode === "demanda" ? r.product.leadDays : cfg.readyShipDays), 0);
   return { rows, subtotal, discount, coupon, couponError, shipping, shippingQuote, total: subtotal - discount + shipping, errors, maxLead };
 }
 
-export async function quoteShippingOnServer({ method = "retirada", cep = "", city = "", uf = "", itemsCount = 1 }) {
+export async function quoteShippingOnServer({ method = "retirada", cep = "", city = "", uf = "", itemsCount = 1, subtotal = 0 }) {
   if (typeof fetch !== "function") return null;
   try {
     const res = await fetch("/api/v1/store/shipping/quote", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       credentials: "same-origin",
-      body: JSON.stringify({ method, cep, city, uf, itemsCount }),
+      body: JSON.stringify({ method, cep, city, uf, itemsCount, subtotal }),
     });
     if (!res.ok) return null;
     const data = await res.json().catch(() => ({}));
@@ -432,8 +451,15 @@ export async function validateCouponOnServer({ code, subtotal, email, phone }) {
       credentials: "same-origin",
       body: JSON.stringify({ code, subtotal, email, phone }),
     });
-    if (res.status === 404 || res.status === 405 || res.status === 501) return { ok: true, offline: true };
     const data = await res.json().catch(() => ({}));
+    if (
+      res.status === 404 ||
+      res.status === 405 ||
+      res.status === 501 ||
+      (res.status === 503 && data?.code === "DATABASE_NOT_CONFIGURED")
+    ) {
+      return { ok: true, offline: true };
+    }
     if (!res.ok) return { ok: false, message: data.message || "Cupom indisponível para este cadastro.", code: data.code };
     return { ok: true, coupon: data.coupon, discount: data.discount };
   } catch {
@@ -451,20 +477,23 @@ function nextOrderId(list) {
   return `TP-${year}-${String(max + 1).padStart(4, "0")}`;
 }
 
-export async function createOrder({ customer, shipping, payment, couponCode }) {
-  const totals = computeTotals({ couponCode, shippingMethod: shipping.method, shippingDestination: shipping, customer });
+export async function createOrder({ customer, shipping, payment, couponCode, idempotencyKey = "", serverCouponVerified = false }) {
+  const list = read(KEYS.orders, []);
+  if (idempotencyKey) {
+    const alreadyLocal = list.find((o) => o?.payment?.idempotencyKey === idempotencyKey);
+    if (alreadyLocal) return alreadyLocal;
+  }
+  const totals = computeTotals({ couponCode, shippingMethod: shipping.method, shippingDestination: shipping, customer, serverCouponVerified });
   if (!totals.rows.length) throw new StoreError("empty", "Seu carrinho está vazio.");
   if (totals.errors.length) throw new StoreError("stock", totals.errors[0]);
   if (couponCode && totals.couponError) throw new StoreError("coupon", totals.couponError);
-  const list = read(KEYS.orders, []);
   const now = new Date().toISOString();
   const status = payment.status === "aprovado" ? "pago" : "aguardando";
-  let order = {
-    id: nextOrderId(list),
+  const serverPayloadOrder = {
     createdAt: now,
     customer,
-    shipping,
-    payment,
+    shipping: { ...shipping, serviceLabel: totals.shippingQuote?.serviceLabel || shipping.serviceLabel, estimatedDays: totals.shippingQuote?.estimatedDays || 0 },
+    payment: { ...payment, ...(idempotencyKey ? { idempotencyKey } : {}) },
     coupon: totals.coupon?.code || null,
     items: totals.rows.map((r) => ({
       productId: r.product.id, name: r.product.name, image: r.product.image, mode: r.product.mode,
@@ -476,35 +505,47 @@ export async function createOrder({ customer, shipping, payment, couponCode }) {
     status,
     history: [{ at: now, status, note: status === "pago" ? "Pagamento aprovado (simulado)." : "Pedido criado." }],
   };
+  let order = { id: nextOrderId(list), ...serverPayloadOrder };
 
   if (typeof fetch === "function") {
     try {
+      const headers = { "Content-Type": "application/json" };
+      if (idempotencyKey) headers["X-Idempotency-Key"] = idempotencyKey;
       const res = await fetch("/api/v1/store/orders", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers,
         credentials: "same-origin",
-        body: JSON.stringify({ order }),
+        body: JSON.stringify({ order: serverPayloadOrder, idempotencyKey }),
       });
-      if (res.status !== 404 && res.status !== 405 && res.status !== 501) {
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) {
-          throw new StoreError(data.code || "order_error", data.message || "Não foi possível concluir o pedido.");
-        }
-        if (data.order) order = data.order;
+      const data = await res.json().catch(() => ({}));
+      const isStaticOrNoDb =
+        res.status === 404 ||
+        res.status === 405 ||
+        res.status === 501 ||
+        (res.status === 503 && data?.code === "DATABASE_NOT_CONFIGURED");
+      if (isStaticOrNoDb) {
+        order.demoLocal = true;
+      } else if (!res.ok) {
+        throw new StoreError(data.code || "order_error", data.message || "Não foi possível concluir o pedido.");
+      } else if (data.order) {
+        order = data.order;
       }
     } catch (err) {
       if (err instanceof StoreError) throw err;
+      order.demoLocal = true;
     }
   }
 
-  list.push(order);
-  try {
-    write(KEYS.orders, list);
-  } catch {
-    order.items.forEach((i) => { i.photo = i.photo ? "removida" : null; });
-    write(KEYS.orders, list);
+  if (!list.some((o) => o.id === order.id)) {
+    list.push(order);
+    try {
+      write(KEYS.orders, list);
+    } catch {
+      order.items.forEach((i) => { i.photo = i.photo ? "removida" : null; });
+      write(KEYS.orders, list);
+    }
+    order.items.forEach((i) => adjustStock(i.productId, -i.qty));
   }
-  order.items.forEach((i) => adjustStock(i.productId, -i.qty));
   clearCart();
   return order;
 }

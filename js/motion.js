@@ -24,16 +24,16 @@ function initLenis(gsap, ScrollTrigger) {
 function reveals(gsap) {
   document.querySelectorAll("[data-reveal]").forEach((el) => {
     if (el.closest("[data-reveal-group]")) return;
-    gsap.fromTo(el, { y: 40, opacity: 0 }, {
-      y: 0, opacity: 1, duration: 1, ease: "expo.out",
-      scrollTrigger: { trigger: el, start: "top 88%", once: true },
+    gsap.fromTo(el, { y: 16, opacity: 0.9 }, {
+      y: 0, opacity: 1, duration: 0.55, ease: "expo.out",
+      scrollTrigger: { trigger: el, start: "top 92%", once: true },
     });
   });
   document.querySelectorAll("[data-reveal-group]").forEach((group) => {
     const items = group.querySelectorAll("[data-reveal]");
-    gsap.fromTo(items, { y: 48, opacity: 0 }, {
-      y: 0, opacity: 1, duration: 1, ease: "expo.out", stagger: 0.08,
-      scrollTrigger: { trigger: group, start: "top 85%", once: true },
+    gsap.fromTo(items, { y: 18, opacity: 0.9 }, {
+      y: 0, opacity: 1, duration: 0.55, ease: "expo.out", stagger: 0.05,
+      scrollTrigger: { trigger: group, start: "top 90%", once: true },
     });
   });
 }
@@ -42,9 +42,18 @@ function hero(gsap) {
   const stack = document.querySelector("[data-hero-stack]");
   if (!stack) return;
   const cards = stack.querySelectorAll(".polaroid");
-  gsap.fromTo(cards, { y: 80, opacity: 0, rotate: 0 }, {
-    y: 0, opacity: 1, rotate: (i, el) => Number(el.dataset.rotate || 0),
-    duration: 1.3, ease: "expo.out", stagger: 0.14, delay: 0.15,
+  gsap.fromTo(cards, {
+    y: 18,
+    opacity: 0.92,
+    rotate: (i, el) => Number(el.dataset.rotate || 0) * 0.65,
+  }, {
+    y: 0,
+    opacity: 1,
+    rotate: (i, el) => Number(el.dataset.rotate || 0),
+    duration: 0.55,
+    ease: "expo.out",
+    stagger: 0.06,
+    delay: 0,
   });
   if (!canHover()) return;
   const qx = Array.from(cards).map((c) => gsap.quickTo(c, "x", { duration: 0.9, ease: "power3.out" }));
@@ -168,5 +177,5 @@ export function initMotion() {
 export function revealNew(nodes) {
   const gsap = window.gsap;
   if (!gsap || reduceMotion()) return;
-  gsap.fromTo(nodes, { y: 24, opacity: 0 }, { y: 0, opacity: 1, duration: 0.7, ease: "expo.out", stagger: 0.04 });
+  gsap.fromTo(nodes, { y: 12, opacity: 0.92 }, { y: 0, opacity: 1, duration: 0.45, ease: "expo.out", stagger: 0.03 });
 }

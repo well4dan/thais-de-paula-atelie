@@ -155,6 +155,7 @@ export async function calculateShippingQuote({
   city = "",
   uf = "",
   itemsCount = 1,
+  subtotal = 0,
   settings = {},
 } = {}) {
   if (method !== "envio") {
@@ -167,35 +168,57 @@ export async function calculateShippingQuote({
     };
   }
 
-  if (isCambeDestination({ cep, city })) {
+  const cepDigits = String(cep || "").replace(/\D+/g, "");
+  if (cepDigits.length !== 8 && !normalizeCityName(city)) {
     return {
+      carrier: "pending",
+      provider: "atelie",
+      serviceLabel: "Informe o CEP para calcular o frete",
+      priceCents: 0,
+      estimatedDays: 0,
+      pendingCep: true,
+    };
+  }
+
+  let quote = null;
+  if (isCambeDestination({ cep, city })) {
+    quote = {
       carrier: "motoboy_cambe",
       provider: "atelie_motoboy",
       serviceLabel: "Entrega via Motoboy (Cambé)",
       priceCents: Number(settings.motoboyCambe ?? 1000),
       estimatedDays: 1,
     };
-  }
-
-  if (isLondrinaDestination({ cep, city })) {
-    return {
+  } else if (isLondrinaDestination({ cep, city })) {
+    quote = {
       carrier: "motoboy_londrina",
       provider: "atelie_motoboy",
       serviceLabel: "Entrega via Motoboy (Londrina)",
       priceCents: Number(settings.motoboyLondrina ?? 2000),
       estimatedDays: 1,
     };
-  }
-
-  if (activeShippingProvider() === "loggi") {
+  } else if (activeShippingProvider() === "loggi") {
     try {
-      return await quoteLoggiApi({ cep, itemsCount });
+      quote = await quoteLoggiApi({ cep, itemsCount });
     } catch {
-      // Fallback para tabela regional Loggi caso a API oscile momentaneamente
+      quote = null;
     }
   }
 
-  return estimateFallbackLoggiQuote({ cep, uf, itemsCount });
+  if (!quote) {
+    quote = estimateFallbackLoggiQuote({ cep, uf, itemsCount });
+  }
+
+  const freeMin = Number(settings.freeShippingMin ?? 19900);
+  if (freeMin > 0 && Number(subtotal || 0) >= freeMin) {
+    return {
+      ...quote,
+      originalPriceCents: quote.priceCents,
+      priceCents: 0,
+      freeShippingApplied: true,
+    };
+  }
+  return quote;
 }
 
 /**

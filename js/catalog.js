@@ -117,6 +117,10 @@ if (searchInput) {
     syncUrl();
     renderCatalog();
   });
+  const p = params();
+  if (p.get("buscar") === "1" || p.get("q")) {
+    setTimeout(() => searchInput.focus({ preventScroll: false }), 120);
+  }
 }
 
 $$("[data-filter-mode]").forEach((btn) => {

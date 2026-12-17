@@ -176,7 +176,7 @@ export async function createGatewayCharge({ order, customerCpf = "" }) {
   const isBoleto = method === "boleto";
   const pixQrPayload =
     method === "pix"
-      ? `00020126580014BR.GOV.BCB.PIX0136thaisdepaulaatelie-${order.id}5204000053039865802BR`
+      ? `00020126580014BR.GOV.BCB.PIX0136thaisdepaulatelie-${order.id}5204000053039865802BR`
       : null;
   const boletoLine = isBoleto
     ? `34191.79001 01043.510047 91020.150008 8 99990000${String(order.totals.total).padStart(6, "0")}`

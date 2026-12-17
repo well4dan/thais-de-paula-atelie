@@ -1,4 +1,4 @@
-/* Layouts da vitrine: Hero, Bento das 8 linhas, Pronta x Demanda, Passos, Sobre, FAQ, Loja, Produto, Checkout, Pedido */
+/* Layouts da vitrine: Hero, Bento das 12 linhas, Pronta x Demanda, Passos, Sobre, FAQ, Loja, Produto, Checkout, Pedido */
 
 /* Hero */
 .hero {
@@ -58,7 +58,7 @@
 /* Cascata Z-Axis de Polaroides no Hero */
 .hero-stack {
   position: relative;
-  min-height: 500px;
+  min-height: 540px;
   display: grid;
   place-items: center;
 }
@@ -82,31 +82,36 @@
   margin-top: 10px;
   font-family: var(--f-script);
   font-size: 1.55rem;
-  line-height: 1;
+  line-height: 1.08;
   text-align: center;
   color: var(--ink-2);
 }
 
 .polaroid--main {
-  width: min(370px, 84%);
+  width: min(355px, 80%);
+  padding-bottom: 30px;
   z-index: 2;
   transform: rotate(-2deg);
 }
 
+.polaroid--main .polaroid__cap {
+  padding-left: 24%;
+}
+
 .polaroid--top {
   position: absolute;
-  top: 4%;
-  right: 0;
-  width: 195px;
+  top: 0;
+  right: -6px;
+  width: 184px;
   z-index: 3;
   transform: rotate(4.5deg);
 }
 
 .polaroid--bottom {
   position: absolute;
-  bottom: 2%;
-  left: 0;
-  width: 205px;
+  bottom: -14px;
+  left: -12px;
+  width: 174px;
   z-index: 3;
   transform: rotate(-5deg);
 }
@@ -144,7 +149,7 @@
   color: var(--rose-deep);
 }
 
-/* Bento assimétrico das 8 linhas */
+/* Bento assimétrico das 12 linhas */
 .bento-lines {
   display: grid;
   grid-template-columns: repeat(12, 1fr);
@@ -462,16 +467,69 @@
   border-radius: var(--r-card);
   background: var(--paper);
   box-shadow: 0 0 0 1px var(--line);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.product-form > *,
+.product-form .field {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.product-form__buy {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding-top: 0.5rem;
+}
+
+.product-form__buy .btn {
+  flex: 1 1 200px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+@media (max-width: 520px) {
+  .product-form__buy {
+    display: grid;
+    grid-template-columns: 1fr;
+    justify-items: start;
+  }
+  .product-form__buy .btn {
+    width: 100%;
+    white-space: normal;
+  }
+  .product-form {
+    padding: var(--s-4);
+  }
 }
 
 .photo-drop {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--s-4);
-  padding: var(--s-4);
+  gap: var(--s-3);
+  padding: var(--s-3);
   border: 1.5px dashed var(--line-strong);
   border-radius: var(--r-input);
   background: #fff;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.photo-drop > div {
+  flex: 1 1 180px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.photo-drop input[type="file"] {
+  width: 100%;
+  max-width: 100%;
+  font-size: var(--t-xs);
 }
 
 .photo-drop__thumb {
@@ -579,6 +637,15 @@
   .form-grid {
     grid-template-columns: 1fr;
   }
+  .hero__grid > *,
+  .checkout-grid > *,
+  .product-view > *,
+  .form-grid > * {
+    min-width: 0;
+  }
+  .polaroid--main .polaroid__cap {
+    padding-left: 0;
+  }
   .hero-stack {
     min-height: auto;
     display: grid;
@@ -609,5 +676,23 @@
   }
   .product-gallery {
     position: static;
+  }
+  .segmented {
+    display: grid;
+    grid-template-columns: 1fr;
+    border-radius: 18px;
+    width: 100%;
+  }
+  .segmented button {
+    width: 100%;
+    min-height: 44px;
+    text-align: center;
+  }
+}
+
+@media (max-width: 560px) {
+  .pay-box {
+    grid-template-columns: 1fr !important;
+    justify-items: start;
   }
 }

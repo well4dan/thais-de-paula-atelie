@@ -70,7 +70,7 @@ export function render() {
   foot.append(
     h("div", { class: "drawer__row drawer__row--total" }, h("span", { text: "Subtotal" }), h("span", { text: money(totals.subtotal) })),
     h("p", { class: "field__hint", text: missing > 0 ? `Faltam ${money(missing)} para frete grátis no envio.` : "Você ganhou frete grátis no envio." }),
-    h("a", { class: "btn btn--block", href: "/checkout.html" }, "Finalizar pedido", h("span", { class: "btn__dot" }, icon("arrow-right"))));
+    h("a", { class: "btn btn--block", href: "/checkout.html", onclick: () => close() }, "Finalizar pedido", h("span", { class: "btn__dot" }, icon("arrow-right"))));
 }
 
 export function updateCount() {
@@ -110,6 +110,15 @@ export function initCart() {
     });
   });
   window.addEventListener("storage", () => {
+    updateCount();
+    render();
+  });
+  window.addEventListener("pageshow", () => {
+    if (drawer?.classList.contains("is-open")) {
+      drawer.classList.remove("is-open");
+      drawer.setAttribute("aria-hidden", "true");
+      document.documentElement.style.overflow = "";
+    }
     updateCount();
     render();
   });

@@ -1,7 +1,8 @@
-// Página de acompanhamento de pedido: confirmação, linha do tempo, resumo e botão para enviar no WhatsApp.
+// Acompanhamento público de pedido: nunca exibe pedido de exemplo sem autenticação.
+// Exige código do pedido + e-mail da compra (exceto confirmação imediata do próprio checkout em sessionStorage).
 
 import { $, h, icon, clear, toast, params } from "./dom.js";
-import { money, dateTime, waLink } from "./format.js";
+import { money, dateTime, waLink, isEmail } from "./format.js";
 import * as store from "./store.js";
 import { renderFakeQrSvg, renderBarcode } from "./payment-sim.js";
 
@@ -13,7 +14,34 @@ const STEPS = [
   { key: "enviado", label: "Enviado ou retirado" },
 ];
 
-let lookupMessage = { code: "", text: "" };
+let lookupState = { code: "", email: "", error: "" };
+
+function resolveItemThumb(it) {
+  if (it?.photo && it.photo !== "removida" && !String(it.photo).startsWith("removida")) {
+    return it.photo;
+  }
+  if (it?.image) return it.image;
+  const prod = it?.productId ? store.productById(it.productId) : null;
+  return prod?.image || "/img/p-caderno.webp";
+}
+
+function itemThumbImg(it) {
+  const src = resolveItemThumb(it);
+  const img = h("img", {
+    class: "cart-item__img",
+    src,
+    alt: it?.name || "Produto do pedido",
+    width: 76,
+    height: 76,
+  });
+  img.addEventListener("error", () => {
+    if (!img.dataset.fallbackUsed) {
+      img.dataset.fallbackUsed = "1";
+      img.src = "/img/p-caderno.webp";
+    }
+  });
+  return img;
+}
 
 function buildTimeline(status) {
   const flowIndex = store.STATUS_FLOW.indexOf(status);
@@ -23,143 +51,8 @@ function buildTimeline(status) {
       if (status === "cancelado") cls = "";
       else if (idx < flowIndex || status === "concluido") cls = "is-done";
       else if (idx === flowIndex) cls = "is-current";
-      return h("li", { class: cls }, st.label);
+      return h("li", { class: cls, ...(cls === "is-current" ? { "aria-current": "step" } : {}) }, st.label);
     }));
-}
-
-// Pedido consultado no servidor: só status, prazo e itens (sem dados pessoais nem valores)
-function renderTracking(order) {
-  const root = clear($("#order-root"));
-  const itemsList = h("div", {}, order.items.map((it) => h("div", { class: "cart-item" },
-    h("img", { class: "cart-item__img", src: it.image, alt: "", width: 76, height: 76 }),
-    h("div", {}, h("p", { class: "cart-item__name", text: `${it.qty}x ${it.name}` })))));
-  const last = order.history[order.history.length - 1];
-  root.append(h("div", { class: "bezel" },
-    h("div", { class: "bezel__core checkout-step" },
-      h("span", { class: "tag tag--pronta", text: store.STATUS[order.status]?.label || order.status }),
-      h("h1", { class: "section-title", style: "margin-top:0.5rem", text: `Pedido ${order.id}` }),
-      h("p", { class: "muted", text: `Realizado em ${dateTime(order.createdAt)}${last?.note ? ` | ${last.note}` : ""}` }),
-      order.shipping?.serviceLabel ? h("p", { class: "field__hint", style: "margin-top:0.35rem", text: `Entrega: ${order.shipping.serviceLabel}` }) : null,
-      order.shipping?.trackingCode
-        ? h("p", { class: "field__hint", style: "margin-top:0.25rem" },
-            `Rastreio Loggi: ${order.shipping.trackingCode} `,
-            order.shipping.trackingUrl
-              ? h("a", { class: "link-btn", href: order.shipping.trackingUrl, target: "_blank", rel: "noopener noreferrer" }, "Acompanhar entrega")
-              : null)
-        : null,
-      buildTimeline(order.status),
-      h("h2", { style: "font-size:1.5rem;margin:1.5rem 0 0.75rem", text: "Itens da encomenda" }),
-      itemsList)));
-}
-
-async function lookupOrder(code, phone) {
-  const phoneLast4 = String(phone || "").replace(/\D+/g, "").slice(-4);
-  if (!code) return;
-  const local = store.orderById(code);
-  if (local) {
-    history.replaceState(null, "", `/pedido.html?id=${encodeURIComponent(code)}`);
-    renderOrder(local);
-    return;
-  }
-  if (phoneLast4.length !== 4) {
-    lookupMessage = { code, text: "Informe também os 4 últimos dígitos do telefone usado na compra." };
-    renderOrder(null);
-    return;
-  }
-  try {
-    const res = await fetch(`/api/v1/store/orders/${encodeURIComponent(code)}/track?phone=${phoneLast4}`, { credentials: "same-origin" });
-    const data = await res.json().catch(() => ({}));
-    if (res.ok && data.order) {
-      renderTracking(data.order);
-      return;
-    }
-    lookupMessage = { code, text: data.message || "Pedido não encontrado. Confira o código e o telefone." };
-  } catch {
-    lookupMessage = { code, text: "Não foi possível consultar agora. Fale com o ateliê pelo WhatsApp." };
-  }
-  renderOrder(null);
-}
-
-function renderOrder(order) {
-  const root = clear($("#order-root"));
-  if (!order) {
-    root.append(h("div", { class: "bezel" },
-      h("div", { class: "bezel__core checkout-step empty" },
-        icon("receipt"),
-        h("h2", { text: "Consulte seu pedido" }),
-        h("p", { text: "Digite o código do pedido (ex.: TP-2026-0022) e os 4 últimos dígitos do telefone usado na compra." }),
-        h("form", {
-          style: "display:flex;gap:0.5rem;flex-wrap:wrap;justify-content:center;margin-top:0.5rem",
-          onsubmit: (e) => {
-            e.preventDefault();
-            lookupOrder($("#lookup-input").value.trim().toUpperCase(), $("#lookup-phone").value);
-          },
-        },
-          h("input", { class: "input", id: "lookup-input", type: "text", placeholder: "TP-2026-0022", style: "width:200px", maxlength: "40", value: lookupMessage.code || "", "aria-label": "Código do pedido" }),
-          h("input", { class: "input", id: "lookup-phone", type: "text", inputmode: "numeric", placeholder: "4 últimos dígitos do telefone", style: "width:220px", maxlength: "4", "aria-label": "4 últimos dígitos do telefone usado na compra" }),
-          h("button", { class: "btn btn--plain", type: "submit" }, "Buscar pedido")),
-        lookupMessage.text ? h("p", { class: "field__error", role: "alert", style: "margin-top:0.75rem", text: lookupMessage.text }) : null)));
-    return;
-  }
-
-  const timeline = buildTimeline(order.status);
-
-  const itemsList = h("div", {});
-  for (const it of order.items) {
-    const opts = Object.entries(it.selections || {}).filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`).join(" | ");
-    itemsList.append(h("div", { class: "cart-item" },
-      h("img", { class: "cart-item__img", src: it.photo && it.photo !== "removida" ? it.photo : it.image, alt: "", width: 76, height: 76 }),
-      h("div", {},
-        h("p", { class: "cart-item__name", text: `${it.qty}x ${it.name}` }),
-        opts ? h("p", { class: "cart-item__opts", text: opts }) : null,
-        it.photo ? h("p", { class: "cart-item__opts", text: "Foto personalizada anexada" }) : null,
-        h("p", { class: "price", style: "margin-top:0.25rem;font-size:var(--t-md)", text: money(it.unit * it.qty) }))));
-  }
-
-  const cfg = store.settings();
-  const waMsg = `Olá, Thaís! Fiz o pedido ${order.id} no site (${money(order.totals.total)}) em nome de ${order.customer.name}.`;
-  const payBox = buildPaymentActionBox(order);
-
-  root.append(
-    h("div", { class: "bezel" },
-      h("div", { class: "bezel__core checkout-step" },
-        h("div", { style: "display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:1rem" },
-          h("div", {},
-            h("span", { class: "tag tag--pronta", text: store.STATUS[order.status]?.label || order.status }),
-            h("h1", { class: "section-title", style: "margin-top:0.5rem", text: `Pedido ${order.id}` }),
-            h("p", { class: "muted", text: `Realizado em ${dateTime(order.createdAt)} por ${order.customer.name}` })),
-          h("div", { style: "display:flex;gap:0.6rem;flex-wrap:wrap" },
-            order.status === "aguardando" && !serverSynced ? h("button", {
-              class: "btn btn--sm btn--rose", type: "button",
-              onclick: () => {
-                const updated = store.setOrderStatus(order.id, "pago", "Pagamento confirmado na simulação.");
-                toast("Pagamento simulado confirmado!");
-                renderOrder(updated);
-              },
-            }, icon("check"), "Simular confirmação do pagamento") : null,
-            h("a", { class: "btn btn--sm", href: waLink(cfg.whatsapp, waMsg), target: "_blank", rel: "noopener noreferrer" },
-              icon("whatsapp"), "Enviar resumo no WhatsApp"))),
-        timeline,
-        h("div", { class: "checkout-grid", style: "margin-top:1.5rem" },
-          h("div", {},
-            h("h2", { style: "font-size:1.5rem;margin-bottom:0.75rem", text: "Itens da encomenda" }),
-            itemsList),
-          h("div", { class: "pay-box", style: "margin-top:0;display:grid;gap:0.5rem" },
-            h("h2", { style: "font-size:1.4rem", text: "Resumo financeiro" }),
-            h("div", { class: "drawer__row" }, h("span", { text: "Subtotal" }), h("span", { text: money(order.totals.subtotal) })),
-            order.totals.discount > 0 ? h("div", { class: "drawer__row" }, h("span", { text: "Desconto" }), h("span", { text: `- ${money(order.totals.discount)}` })) : null,
-            h("div", { class: "drawer__row" }, h("span", { text: "Entrega" }), h("span", { text: order.totals.shipping === 0 ? "Grátis" : money(order.totals.shipping) })),
-            h("div", { class: "drawer__row drawer__row--total" }, h("span", { text: "Total" }), h("span", { text: money(order.totals.total) })),
-            h("p", { class: "field__hint", style: "margin-top:0.5rem", text: `Forma de pagamento: ${(order.payment?.method || "pix").toUpperCase()} (${order.payment?.status || "pendente"})` }),
-            h("p", { class: "field__hint", text: order.shipping?.method === "envio" ? `${order.shipping.serviceLabel || "Entrega"}: ${order.shipping.street}, ${order.shipping.number} (${order.shipping.city}/${order.shipping.uf})` : "Entrega: Retirada combinada pelo WhatsApp" }),
-            order.shipping?.trackingCode
-              ? h("div", { style: "margin-top:0.35rem;display:flex;flex-wrap:wrap;gap:0.5rem;align-items:center" },
-                  h("span", { class: "field__hint", text: `Rastreio Loggi: ${order.shipping.trackingCode}` }),
-                  order.shipping.trackingUrl
-                    ? h("a", { class: "link-btn", href: order.shipping.trackingUrl, target: "_blank", rel: "noopener noreferrer" }, "Rastrear na Loggi")
-                    : null)
-              : null,
-            payBox)))));
 }
 
 function buildPaymentActionBox(order) {
@@ -174,7 +67,7 @@ function buildPaymentActionBox(order) {
           href: pay.checkoutUrl,
           target: "_blank",
           rel: "noopener noreferrer",
-        }, "Ver comprovante / fatura no Asaas"));
+        }, "Ver comprovante / fatura"));
     }
     return null;
   }
@@ -225,7 +118,7 @@ function buildPaymentActionBox(order) {
         href: pay.checkoutUrl,
         target: "_blank",
         rel: "noopener noreferrer",
-      }, "Pagar ou abrir fatura segura no Asaas")
+      }, "Pagar ou abrir fatura segura")
     );
   }
 
@@ -234,39 +127,215 @@ function buildPaymentActionBox(order) {
     : null;
 }
 
-// Status vem sempre do servidor quando ele existe: o ateliê muda as etapas no painel, não neste navegador
-let serverSynced = false;
-
-async function refreshFromServer(order) {
-  const phoneLast4 = String(order?.customer?.phone || "").replace(/\D+/g, "").slice(-4);
-  if (!order || phoneLast4.length !== 4) return;
-  try {
-    const res = await fetch(`/api/v1/store/orders/${encodeURIComponent(order.id)}/track?phone=${phoneLast4}`, { credentials: "same-origin" });
-    if (!res.ok) return;
-    const data = await res.json();
-    if (!data.order) return;
-    serverSynced = true;
-    store.mergeServerOrders([data.order]);
-    renderOrder(store.orderById(order.id));
-  } catch {
-    // Sem servidor (demonstração estática): segue com a cópia deste navegador
-  }
+function renderLookupForm() {
+  const root = clear($("#order-root"));
+  root.append(
+    h("div", { class: "bezel" },
+      h("div", { class: "bezel__core checkout-step empty" },
+        icon("receipt"),
+        h("h1", { class: "section-title", style: "margin-inline:auto", text: "Acompanhar pedido" }),
+        h("p", { text: "Informe o código do pedido (ex.: TP-2026-0001) e o e-mail usado na compra para visualizar o status atualizado." }),
+        h("form", {
+          id: "order-lookup-form",
+          style: "display:flex;gap:0.6rem;flex-wrap:wrap;justify-content:center;margin-top:0.5rem;width:100%;max-width:640px",
+          novalidate: true,
+          onsubmit: (e) => {
+            e.preventDefault();
+            lookupOrder(
+              ($("#lookup-input")?.value || "").trim().toUpperCase(),
+              ($("#lookup-email")?.value || "").trim()
+            );
+          },
+        },
+          h("input", {
+            class: "input",
+            id: "lookup-input",
+            type: "text",
+            placeholder: "Código (ex.: TP-2026-0001)",
+            style: "flex:1;min-width:190px",
+            maxLength: 40,
+            value: lookupState.code || "",
+            "aria-label": "Código do pedido",
+            required: true,
+          }),
+          h("input", {
+            class: "input",
+            id: "lookup-email",
+            type: "email",
+            placeholder: "E-mail usado na compra",
+            style: "flex:1;min-width:220px",
+            maxLength: 160,
+            value: lookupState.email || "",
+            "aria-label": "E-mail usado na compra",
+            required: true,
+          }),
+          h("button", { class: "btn btn--plain", id: "lookup-submit", type: "submit" }, "Buscar pedido")),
+        lookupState.error ? h("p", { class: "field__error", id: "lookup-error", role: "alert", style: "margin-top:0.75rem", text: lookupState.error }) : null))
+  );
 }
 
-const id = params().get("id");
-const found = id ? store.orderById(id) : store.orders()[0];
-if (!found && id) lookupMessage = { code: id, text: "" };
-renderOrder(found);
-refreshFromServer(found);
+// Consulta pública: exibe somente status, itens, entregas/prazos e totais (sem CPF, endereço completo ou telefone)
+function renderOrderView(order, { justCreated = false } = {}) {
+  const root = clear($("#order-root"));
+  const itemsList = h("div", {}, (order.items || []).map((it) => {
+    const opts = Object.entries(it.selections || {}).filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`).join(" | ");
+    return h("div", { class: "cart-item" },
+      itemThumbImg(it),
+      h("div", {},
+        h("p", { class: "cart-item__name", text: `${it.qty}x ${it.name}` }),
+        opts ? h("p", { class: "cart-item__opts", text: opts }) : null,
+        it.photo && it.photo !== "removida" ? h("p", { class: "cart-item__opts", text: "Foto personalizada anexada" }) : null,
+        it.unit ? h("p", { class: "price", style: "margin-top:0.25rem;font-size:var(--t-md)", text: money(Number(it.unit) * Number(it.qty || 1)) }) : null));
+  }));
 
-const REFRESH_MS = 60 * 1000;
-setInterval(() => {
-  if (document.visibilityState === "visible") refreshFromServer(id ? store.orderById(id) : store.orders()[0]);
-}, REFRESH_MS);
-document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible") refreshFromServer(id ? store.orderById(id) : store.orders()[0]);
-});
-window.addEventListener("storage", () => {
-  const current = id ? store.orderById(id) : store.orders()[0];
-  if (current) renderOrder(current);
-});
+  const history = Array.isArray(order.history) ? order.history : [];
+  const last = history[history.length - 1];
+  const cfg = store.settings();
+  const waMsg = `Olá, Thaís! Sobre meu pedido ${order.id} no site.`;
+  const payBox = buildPaymentActionBox(order);
+
+  const totalsBox = order.totals
+    ? h("div", { class: "pay-box", style: "margin-top:0;display:grid;gap:0.5rem" },
+        h("h2", { style: "font-size:1.4rem", text: "Resumo financeiro" }),
+        h("div", { class: "drawer__row" }, h("span", { text: "Subtotal" }), h("span", { text: money(order.totals.subtotal) })),
+        order.totals.discount > 0 ? h("div", { class: "drawer__row" }, h("span", { text: "Desconto" }), h("span", { text: `- ${money(order.totals.discount)}` })) : null,
+        h("div", { class: "drawer__row" }, h("span", { text: "Entrega" }), h("span", { text: order.totals.shipping === 0 ? "Grátis" : money(order.totals.shipping) })),
+        h("div", { class: "drawer__row drawer__row--total" }, h("span", { text: "Total" }), h("span", { text: money(order.totals.total) })),
+        order.payment?.method ? h("p", { class: "field__hint", style: "margin-top:0.4rem", text: `Forma de pagamento: ${String(order.payment.method).toUpperCase()} (${order.payment.status || "pendente"})` }) : null,
+        order.shipping?.serviceLabel
+          ? h("p", { class: "field__hint", text: `Entrega: ${order.shipping.serviceLabel}${order.shipping.estimatedDays ? ` (estimativa: ${order.shipping.estimatedDays} dia${order.shipping.estimatedDays > 1 ? "s" : ""} úteis após preparo)` : ""}` })
+          : h("p", { class: "field__hint", text: order.shipping?.method === "envio" ? "Entrega no endereço informado" : "Retirada combinada pelo WhatsApp" }),
+        order.shipping?.trackingCode
+          ? h("div", { style: "margin-top:0.35rem;display:flex;flex-wrap:wrap;gap:0.5rem;align-items:center" },
+              h("span", { class: "field__hint", text: `Rastreio Loggi: ${order.shipping.trackingCode}` }),
+              order.shipping.trackingUrl
+                ? h("a", { class: "link-btn", href: order.shipping.trackingUrl, target: "_blank", rel: "noopener noreferrer" }, "Rastrear entrega")
+                : null)
+          : null,
+        payBox)
+    : null;
+
+  const parts = [];
+  if (justCreated) {
+    parts.push(
+      h("div", { class: "bezel", style: "margin-bottom:1.25rem;background:linear-gradient(135deg,#e4ecdf,#fff)" },
+        h("div", { class: "bezel__core checkout-step", style: "padding:1rem 1.4rem;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:0.75rem" },
+          h("div", {},
+            h("strong", { text: `Pedido ${order.id} registrado com sucesso!` }),
+            h("p", { class: "field__hint", text: "Guarde seu código de pedido e o e-mail usado na compra para acompanhar o andamento a qualquer momento." })),
+          h("a", { class: "btn btn--sm btn--ghost", href: "/loja.html" }, "Voltar para a loja")))
+    );
+  }
+  parts.push(
+    h("div", { class: "bezel" },
+      h("div", { class: "bezel__core checkout-step" },
+        h("div", { style: "display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:1rem" },
+          h("div", {},
+            h("span", { class: "tag tag--pronta", text: store.STATUS[order.status]?.label || order.status }),
+            h("h1", { class: "section-title", style: "margin-top:0.5rem", text: `Pedido ${order.id}` }),
+            h("p", { class: "muted", text: `Realizado em ${dateTime(order.createdAt)}${last?.note ? ` | ${last.note}` : ""}` })),
+          h("div", { style: "display:flex;gap:0.6rem;flex-wrap:wrap" },
+            h("button", {
+              class: "btn btn--sm btn--ghost",
+              type: "button",
+              onclick: () => {
+                lookupState = { code: "", email: "", error: "" };
+                history.replaceState(null, "", "/pedido.html");
+                renderLookupForm();
+              },
+            }, "Consultar outro pedido"),
+            h("a", { class: "btn btn--sm", href: waLink(cfg.whatsapp, waMsg), target: "_blank", rel: "noopener noreferrer" },
+              icon("whatsapp"), "Falar no WhatsApp"))),
+        buildTimeline(order.status),
+        h("div", { class: totalsBox ? "checkout-grid" : "", style: "margin-top:1.5rem" },
+          h("div", {},
+            h("h2", { style: "font-size:1.5rem;margin-bottom:0.75rem", text: "Itens da encomenda" }),
+            itemsList),
+          totalsBox)))
+  );
+  root.append(...parts);
+}
+
+async function lookupOrder(code, email) {
+  lookupState = { code, email, error: "" };
+  if (!code || !email || !isEmail(email)) {
+    lookupState.error = "Informe o código do pedido e um e-mail válido usado na compra.";
+    renderLookupForm();
+    return;
+  }
+
+  const emailNorm = email.trim().toLowerCase();
+  const findLocalMatch = () =>
+    store.orders().find(
+      (o) =>
+        !o.demo &&
+        String(o.id || "").toUpperCase() === code &&
+        String(o.customer?.email || "").trim().toLowerCase() === emailNorm
+    );
+
+  try {
+    const res = await fetch(
+      `/api/v1/store/orders/${encodeURIComponent(code)}/track?email=${encodeURIComponent(emailNorm)}`,
+      { credentials: "same-origin" }
+    );
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data.order) {
+      renderOrderView(data.order);
+      return;
+    }
+    const isStaticOrNoDb =
+      res.status === 404 && !data.code ||
+      res.status === 405 ||
+      res.status === 501 ||
+      (res.status === 503 && data?.code === "DATABASE_NOT_CONFIGURED");
+    if (isStaticOrNoDb) {
+      const localMatch = findLocalMatch();
+      if (localMatch) {
+        renderOrderView(localMatch);
+        return;
+      }
+    }
+    lookupState.error = "Pedido não encontrado. Confira o código e o e-mail usados na compra.";
+  } catch {
+    const localMatch = findLocalMatch();
+    if (localMatch) {
+      renderOrderView(localMatch);
+      return;
+    }
+    lookupState.error = "Pedido não encontrado. Confira o código e o e-mail usados na compra.";
+  }
+  renderLookupForm();
+}
+
+function bootOrderPage() {
+  const q = params();
+  const id = String(q.get("id") || "").trim().toUpperCase();
+  const confirmed = q.get("confirmado") === "1";
+
+  if (id && confirmed) {
+    try {
+      const raw = sessionStorage.getItem(`tp:just-ordered:${id}`);
+      if (raw) {
+        const recentOrder = JSON.parse(raw);
+        if (recentOrder && String(recentOrder.id || "").toUpperCase() === id) {
+          renderOrderView(recentOrder, { justCreated: true });
+          return;
+        }
+      }
+    } catch {
+      // Sem sessionStorage: exibe formulário seguro abaixo
+    }
+    const localRecent = store.orders().find((o) => !o.demo && String(o.id || "").toUpperCase() === id);
+    if (localRecent) {
+      renderOrderView(localRecent, { justCreated: true });
+      return;
+    }
+  }
+
+  if (id) {
+    lookupState.code = id;
+  }
+  renderLookupForm();
+}
+
+bootOrderPage();

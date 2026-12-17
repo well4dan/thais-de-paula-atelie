@@ -164,9 +164,9 @@ ol {
   top: var(--s-4);
 }
 
-/* Estado inicial das revelações: só esconde quando o motion está ativo */
+/* Revelações: conteúdo sempre visível por padrão (sem flash/esmaecimento) */
 .js-anim [data-reveal] {
-  opacity: 0;
+  opacity: 1;
 }
 
 @media (prefers-reduced-motion: reduce) {

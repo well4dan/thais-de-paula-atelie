@@ -15,6 +15,7 @@ import {
 } from "./crypto.mjs";
 import { createGatewayCharge } from "./payments.mjs";
 import { calculateShippingQuote, createLoggiShipmentForOrder } from "./shipping-loggi.mjs";
+import { safeEqualStrings } from "./http-utils.mjs";
 
 export class ConflictError extends Error {
   constructor(message, field) {
@@ -575,21 +576,37 @@ export async function getPublicStoreSnapshot() {
   };
 }
 
-// Rastreio público: exige os 4 últimos dígitos do telefone do pedido e devolve só status, itens e instruções de pagamento, sem dados pessoais
-export async function getOrderTrackingInPg(orderId, phoneLast4) {
+// Rastreio público: exige e-mail ou os 4 últimos dígitos do telefone e devolve só status, itens e entrega/pagamento, sem PII
+export async function getOrderTrackingInPg(orderId, auth) {
   await ensureDatabaseReady();
   const { rows } = await pool.query(
-    `SELECT id, customer_json, shipping_json, shipping_carrier, tracking_code, tracking_url, payment_json, payment_provider, gateway_checkout_url, pix_qr_payload, boleto_digitable_line, status, history_json, lead_days, created_at
+    `SELECT id, customer_json, shipping_json, shipping_carrier, tracking_code, tracking_url, payment_json, payment_provider, gateway_checkout_url, pix_qr_payload, boleto_digitable_line, totals_json, status, history_json, lead_days, created_at
      FROM public.orders WHERE id = $1`,
     [orderId]
   );
   const order = rows[0];
   if (!order) return null;
-  const phoneDigits = String(order.customer_json?.phone || "").replace(/\D+/g, "");
-  if (phoneDigits.length < 4 || phoneDigits.slice(-4) !== phoneLast4) return null;
+
+  const opts = typeof auth === "string" ? { phoneLast4: auth } : auth || {};
+  const emailAttempt = String(opts.email || "").trim().toLowerCase();
+  const phoneLast4 = String(opts.phoneLast4 || "").replace(/\D+/g, "").slice(-4);
+  const storedEmail = String(order.customer_json?.email || "").trim().toLowerCase();
+  const storedPhoneDigits = String(order.customer_json?.phone || "").replace(/\D+/g, "");
+
+  let authorized = false;
+  if (emailAttempt && storedEmail && safeEqualStrings(emailAttempt, storedEmail)) {
+    authorized = true;
+  } else if (!emailAttempt && phoneLast4.length === 4 && storedPhoneDigits.length >= 4 && safeEqualStrings(storedPhoneDigits.slice(-4), phoneLast4)) {
+    authorized = true;
+  }
+  if (!authorized) return null;
 
   const { rows: items } = await pool.query(
-    "SELECT name, image, qty FROM public.order_items WHERE order_id = $1 ORDER BY id ASC",
+    `SELECT oi.product_id, oi.name, COALESCE(NULLIF(oi.image, ''), p.image, '/img/p-caderno.webp') AS image, oi.qty, oi.unit_price, oi.selections_json
+     FROM public.order_items oi
+     LEFT JOIN public.products p ON p.id = oi.product_id
+     WHERE oi.order_id = $1
+     ORDER BY oi.id ASC`,
     [orderId]
   );
   return {
@@ -598,11 +615,20 @@ export async function getOrderTrackingInPg(orderId, phoneLast4) {
     leadDays: order.lead_days,
     createdAt: order.created_at instanceof Date ? order.created_at.toISOString() : order.created_at,
     history: (order.history_json || []).map((h) => ({ at: h.at, status: h.status, note: h.note })),
-    items: items.map((it) => ({ name: it.name, image: it.image, qty: it.qty })),
+    items: items.map((it) => ({
+      productId: it.product_id,
+      name: it.name,
+      image: it.image || "/img/p-caderno.webp",
+      qty: it.qty,
+      unit: it.unit_price,
+      selections: it.selections_json || {},
+    })),
+    totals: order.totals_json || null,
     shipping: {
       method: order.shipping_json?.method || "retirada",
       carrier: order.shipping_carrier || order.shipping_json?.carrier || "retirada",
       serviceLabel: order.shipping_json?.serviceLabel || null,
+      estimatedDays: Number(order.shipping_json?.estimatedDays || 0),
       trackingCode: order.tracking_code || order.shipping_json?.trackingCode || null,
       trackingUrl: order.tracking_url || order.shipping_json?.trackingUrl || null,
     },
@@ -999,11 +1025,15 @@ async function generateServerOrderId(client) {
   return `${prefix}${String(nextSeq).padStart(4, "0")}`;
 }
 
-export async function createOrderInPg(orderInput, userId = null, requestId = null) {
+export async function createOrderInPg(orderInput, userId = null, requestId = null, idempotencyKey = "") {
   await ensureDatabaseReady();
   if (!orderInput || !Array.isArray(orderInput.items) || orderInput.items.length === 0 || orderInput.items.length > 50) {
     throw orderValidationError("Pedido inválido: envie entre 1 e 50 itens.", 422);
   }
+
+  const cleanIdemKey = /^[A-Za-z0-9_-]{8,80}$/.test(String(idempotencyKey || "").trim())
+    ? String(idempotencyKey).trim()
+    : "";
 
   const client = await pool.connect();
   let savedOrder = null;
@@ -1011,6 +1041,51 @@ export async function createOrderInPg(orderInput, userId = null, requestId = nul
 
   try {
     await client.query("BEGIN");
+
+    if (cleanIdemKey) {
+      const { rows: dupRows } = await client.query(
+        `SELECT id, customer_json, shipping_json, payment_json, coupon_code, totals_json, lead_days, status, history_json, created_at
+         FROM public.orders
+         WHERE payment_json->>'idempotencyKey' = $1
+         LIMIT 1`,
+        [cleanIdemKey]
+      );
+      if (dupRows[0]) {
+        const d = dupRows[0];
+        const { rows: dItems } = await client.query(
+          `SELECT oi.product_id, oi.name, COALESCE(NULLIF(oi.image, ''), p.image, '/img/p-caderno.webp') AS image, oi.mode, oi.qty, oi.unit_price, oi.selections_json
+           FROM public.order_items oi
+           LEFT JOIN public.products p ON p.id = oi.product_id
+           WHERE oi.order_id = $1 ORDER BY oi.id ASC`,
+          [d.id]
+        );
+        await client.query("COMMIT");
+        return {
+          id: d.id,
+          createdAt: d.created_at instanceof Date ? d.created_at.toISOString() : d.created_at,
+          customer: d.customer_json,
+          shipping: d.shipping_json,
+          payment: d.payment_json,
+          coupon: d.coupon_code || null,
+          items: dItems.map((it) => ({
+            productId: it.product_id,
+            name: it.name,
+            image: it.image,
+            mode: it.mode,
+            qty: it.qty,
+            unit: it.unit_price,
+            selections: it.selections_json || {},
+            photo: null,
+            attachments: [],
+          })),
+          totals: d.totals_json,
+          leadDays: d.lead_days,
+          status: d.status,
+          history: d.history_json || [],
+          __deduplicated: true,
+        };
+      }
+    }
 
     // Busca configurações reais da loja no PostgreSQL (nunca confia no frete vindo do navegador)
     const { rows: setRows } = await client.query("SELECT settings_json FROM public.store_settings WHERE id = 1");
@@ -1072,7 +1147,7 @@ export async function createOrderInPg(orderInput, userId = null, requestId = nul
     let appliedCoupon = null;
     let discount = 0;
     let couponCustomerMeta = null;
-    const rawCoupon = String(orderInput.coupon || "").trim().toUpperCase();
+    const rawCoupon = String(orderInput.coupon || orderInput.couponCode || "").trim().toUpperCase();
     if (rawCoupon) {
       const checked = await validateCouponEligibilityInPg(client, {
         code: rawCoupon,
@@ -1095,16 +1170,22 @@ export async function createOrderInPg(orderInput, userId = null, requestId = nul
       city: orderInput.shipping?.city || "",
       uf: orderInput.shipping?.uf || "",
       itemsCount: totalQty,
+      subtotal,
       settings: storeCfg,
     });
     const shippingCost = shipQuote.priceCents;
     const total = Math.max(0, subtotal - discount + shippingCost);
     const serverTotals = { subtotal, discount, shipping: shippingCost, total };
 
-    const orderId =
-      orderInput.id && /^TP-\d{4}-\d{4,}$/.test(String(orderInput.id))
-        ? String(orderInput.id)
-        : await generateServerOrderId(client);
+    await client.query("SELECT pg_advisory_xact_lock(741852964)");
+    let orderId = "";
+    if (orderInput.id && /^TP-\d{4}-\d{4,}$/.test(String(orderInput.id))) {
+      const candidate = String(orderInput.id);
+      const { rows: existingIdRows } = await client.query("SELECT 1 FROM public.orders WHERE id = $1 LIMIT 1", [candidate]);
+      orderId = existingIdRows.length ? await generateServerOrderId(client) : candidate;
+    } else {
+      orderId = await generateServerOrderId(client);
+    }
 
     const paymentMethod = ["pix", "cartao", "boleto"].includes(String(orderInput.payment?.method || "").toLowerCase())
       ? String(orderInput.payment.method).toLowerCase()
@@ -1159,6 +1240,7 @@ export async function createOrderInPg(orderInput, userId = null, requestId = nul
       method: paymentMethod,
       ...(orderInput.payment?.brand ? { brand: String(orderInput.payment.brand).slice(0, 20) } : {}),
       ...(orderInput.payment?.last4 ? { last4: String(orderInput.payment.last4).slice(-4) } : {}),
+      ...(cleanIdemKey ? { idempotencyKey: cleanIdemKey } : {}),
       status: charge.paymentStatus,
       provider: charge.provider,
       ...(charge.chargeId ? { chargeId: charge.chargeId } : {}),

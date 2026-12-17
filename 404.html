@@ -9,15 +9,65 @@
   <meta name="theme-color" content="#FBEDE6">
   <link rel="icon" href="/favicon.ico" sizes="32x32">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <link rel="manifest" href="/site.webmanifest">
   <link rel="stylesheet" href="/css/tokens.css">
   <link rel="stylesheet" href="/css/base.css">
   <link rel="stylesheet" href="/css/components.css">
   <link rel="stylesheet" href="/css/site-content.css">
   <link rel="stylesheet" href="/css/overlays.css">
   <link rel="stylesheet" href="/css/layout.css">
+  <script src="/js/boot.js"></script>
 </head>
 <body>
-  <main class="section">
+  <a class="skip-link" href="#conteudo">Pular para o conteúdo</a>
+
+  <div class="demo-bar" role="region" aria-label="Aviso de demonstração">
+    <span>Prévia de demonstração: os pedidos e pagamentos são simulados e os preços são ilustrativos.</span>
+    <button class="demo-bar__close" type="button" aria-label="Fechar aviso">
+      <svg class="icon" aria-hidden="true"><use href="/img/icons.svg#i-x"></use></svg>
+    </button>
+  </div>
+
+  <header class="site-header">
+    <div class="site-header__bar">
+      <a class="brand" href="/" aria-label="Thaís de Paula Ateliê, página inicial">
+        <span class="brand__script">Thaís de Paula</span>
+        <span class="brand__sub">ATELIÊ</span>
+      </a>
+
+      <nav class="site-nav" aria-label="Principal">
+        <a href="/#linhas">Nossas criações</a>
+        <a href="/#modos">Pronta entrega e sob demanda</a>
+        <a href="/loja.html">Loja</a>
+        <a href="/#sobre">O ateliê</a>
+        <a href="/#duvidas">Dúvidas</a>
+      </nav>
+
+      <div class="header-actions">
+        <a class="icon-btn" href="/loja.html?buscar=1" data-header-search aria-label="Buscar na loja" title="Buscar na loja">
+          <svg class="icon" aria-hidden="true"><use href="/img/icons.svg#i-search"></use></svg>
+        </a>
+        <button class="icon-btn" type="button" data-open-cart aria-label="Abrir carrinho">
+          <svg class="icon" aria-hidden="true"><use href="/img/icons.svg#i-bag"></use></svg>
+          <span class="cart-count" data-cart-count data-empty="true">0</span>
+        </button>
+        <button class="icon-btn menu-toggle" type="button" aria-expanded="false" aria-controls="menu-mobile" aria-label="Abrir menu">
+          <span class="menu-toggle__lines"><span></span><span></span></span>
+        </button>
+      </div>
+    </div>
+
+    <nav class="mobile-menu" id="menu-mobile" aria-label="Menu móvel" inert>
+      <a href="/#linhas">Nossas criações</a>
+      <a href="/#modos">Pronta entrega e sob demanda</a>
+      <a href="/loja.html">Loja completa</a>
+      <a href="/#sobre">O ateliê</a>
+      <a href="/#duvidas">Dúvidas frequentes</a>
+    </nav>
+  </header>
+
+  <main id="conteudo" class="section">
     <div class="container" style="max-width:580px;text-align:center">
       <div class="bezel">
         <div class="bezel__core checkout-step empty">
@@ -32,5 +82,64 @@
       </div>
     </div>
   </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-grid">
+        <div class="footer-brand">
+          <a class="brand" href="/">
+            <span class="brand__script">Thaís de Paula</span>
+            <span class="brand__sub">ATELIÊ</span>
+          </a>
+          <p>Transformando papel em momentos especiais. Obrigada por fazer parte da nossa história!</p>
+          <div class="footer-social">
+            <a href="https://instagram.com/thaisdepaulatelie" target="_blank" rel="noopener noreferrer" aria-label="Instagram @thaisdepaulatelie">
+              <svg class="icon" aria-hidden="true"><use href="/img/icons.svg#i-instagram"></use></svg>
+            </a>
+            <a href="https://wa.me/5543984221611" target="_blank" rel="noopener noreferrer" aria-label="WhatsApp (43) 98422-1611">
+              <svg class="icon" aria-hidden="true"><use href="/img/icons.svg#i-whatsapp"></use></svg>
+            </a>
+          </div>
+        </div>
+        <div>
+          <h2>Navegação</h2>
+          <ul>
+            <li><a href="/">Início</a></li>
+            <li><a href="/loja.html">Catálogo completo</a></li>
+            <li><a href="/loja.html?modo=pronta">Pronta entrega</a></li>
+            <li><a href="/loja.html?modo=demanda">Sob demanda</a></li>
+            <li><a href="/conta.html">Entrar / Criar conta</a></li>
+            <li><a href="/pedido.html">Acompanhar pedido</a></li>
+          </ul>
+        </div>
+        <div>
+          <h2>Privacidade e Regras</h2>
+          <ul>
+            <li><a href="/termos-de-uso.html">Termos de uso</a></li>
+            <li><a href="/termo-lgpd.html">Termo LGPD</a></li>
+            <li><a href="/politica-de-privacidade.html">Política de privacidade</a></li>
+          </ul>
+        </div>
+        <div>
+          <h2>Atendimento</h2>
+          <ul>
+            <li>WhatsApp: <a href="https://wa.me/5543984221611" target="_blank" rel="noopener noreferrer">(43) 98422-1611</a></li>
+            <li>Instagram: <a href="https://instagram.com/thaisdepaulatelie" target="_blank" rel="noopener noreferrer">@thaisdepaulatelie</a></li>
+            <li>Envio para todo o Brasil ou retirada combinada.</li>
+          </ul>
+        </div>
+      </div>
+      <div class="footer-legal">
+        <span>© <span data-year>2026</span> Thaís de Paula Ateliê. Todos os direitos reservados.</span>
+        <span>Ambiente de demonstração com pagamentos simulados.</span>
+      </div>
+    </div>
+  </footer>
+
+  <a class="wa-float" href="https://wa.me/5543984221611?text=Ol%C3%A1!%20Gostaria%20de%20tirar%20uma%20d%C3%BAvida%20sobre%20os%20personalizados." target="_blank" rel="noopener noreferrer" aria-label="Chamar no WhatsApp">
+    <svg class="icon" aria-hidden="true"><use href="/img/icons.svg#i-whatsapp"></use></svg>
+  </a>
+
+  <script type="module" src="/js/main.js"></script>
 </body>
 </html>

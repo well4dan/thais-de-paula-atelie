@@ -138,10 +138,32 @@ function initMenu() {
 function initDemoBar() {
   const bar = document.querySelector(".demo-bar");
   if (!bar) return;
-  if (sessionStorage.getItem("tp:demo-bar") === "off") bar.hidden = true;
+  const key = "tp:demo-bar-closed:v1";
+  try {
+    if (localStorage.getItem(key) === "off") bar.hidden = true;
+  } catch {
+    // Sem localStorage mantém aviso visível
+  }
   bar.querySelector(".demo-bar__close")?.addEventListener("click", () => {
     bar.hidden = true;
-    sessionStorage.setItem("tp:demo-bar", "off");
+    try {
+      localStorage.setItem(key, "off");
+    } catch {
+      // Sem localStorage oculta apenas nesta visualização
+    }
+  });
+}
+
+function initHeaderSearch() {
+  document.querySelectorAll("[data-header-search]").forEach((el) => {
+    el.addEventListener("click", (e) => {
+      const searchInput = document.getElementById("shop-search");
+      if (searchInput && location.pathname.endsWith("/loja.html")) {
+        e.preventDefault();
+        searchInput.scrollIntoView({ behavior: "smooth", block: "center" });
+        setTimeout(() => searchInput.focus({ preventScroll: true }), 180);
+      }
+    });
   });
 }
 
@@ -156,6 +178,7 @@ for (const step of [
   initSiteContent,
   initMenu,
   initDemoBar,
+  initHeaderSearch,
   initYear,
   initCart,
   initAuthHeader,

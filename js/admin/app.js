@@ -41,7 +41,10 @@ function syncLockScreen() {
     demo: "Versão de demonstração. Digite o PIN para conhecer o painel.",
   };
   $("#lock-intro").textContent = intro[accessMode];
-  if (ok) renderActiveTab();
+  if (ok) {
+    if (accessMode === "demo") store.ensureDemoOrdersForAdmin();
+    renderActiveTab();
+  }
 }
 
 async function startServerSession(csrfToken) {

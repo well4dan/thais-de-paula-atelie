@@ -4,7 +4,7 @@ import { h } from "./dom.js";
 
 export function fakePixCode(totalCents) {
   const val = (totalCents / 100).toFixed(2);
-  return `00020126580014BR.GOV.BCB.PIX0136thaisdepaulaatelie-demo-pix-0001520400005303986540${val.length}${val}5802BR5921THAIS DE PAULA ATELIE6009LONDRINA62070503***6304DEMO`;
+  return `00020126580014BR.GOV.BCB.PIX0136thaisdepaulatelie-demo-pix-0001520400005303986540${val.length}${val}5802BR5921THAIS DE PAULA ATELIE6009LONDRINA62070503***6304DEMO`;
 }
 
 export function fakeBoletoLine(totalCents) {

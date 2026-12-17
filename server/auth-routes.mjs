@@ -125,8 +125,15 @@ export async function handleApiRequest(req, res, url) {
     if (req.method === "POST" && url.pathname === "/api/v1/store/orders") {
       const body = await readJsonBody(req);
       const sess = await getSession(rawSessionToken);
-      const savedOrder = await createOrderInPg(body.order, sess ? sess.userId : null, requestId);
-      return sendJson(res, 201, { ok: true, order: savedOrder, requestId });
+      const idemKey =
+        req.headers["x-idempotency-key"] ||
+        body?.idempotencyKey ||
+        body?.order?.idempotencyKey ||
+        "";
+      const savedOrder = await createOrderInPg(body.order, sess ? sess.userId : null, requestId, idemKey);
+      const deduplicated = Boolean(savedOrder?.__deduplicated);
+      if (deduplicated) delete savedOrder.__deduplicated;
+      return sendJson(res, deduplicated ? 200 : 201, { ok: true, order: savedOrder, deduplicated, requestId });
     }
 
     // Validação em tempo real de cupom (bloqueia cupom já usado ou de primeira compra fora de elegibilidade)
@@ -173,6 +180,7 @@ export async function handleApiRequest(req, res, url) {
         city: body.city || "",
         uf: body.uf || "",
         itemsCount: Number(body.itemsCount || 1),
+        subtotal: Number(body.subtotal || 0),
         settings: setRows[0]?.settings_json || {},
       });
       return sendJson(res, 200, { ok: true, quote, requestId });
@@ -231,7 +239,7 @@ export async function handleApiRequest(req, res, url) {
       return sendJson(res, 201, { ok: true, attachment, requestId });
     }
 
-    // Rastreio público do pedido: exige os 4 últimos dígitos do telefone informado na compra
+    // Rastreio público do pedido: exige e-mail ou os 4 últimos dígitos do telefone informado na compra
     const trackMatch = url.pathname.match(/^\/api\/v1\/store\/orders\/([A-Za-z0-9-]{1,40})\/track$/);
     if (req.method === "GET" && trackMatch) {
       const rl = checkRateLimit(`track:${ip}`, 30, 15 * 60 * 1000);
@@ -243,12 +251,16 @@ export async function handleApiRequest(req, res, url) {
           { "Retry-After": String(rl.retryAfterSec) }
         );
       }
+      const email = String(url.searchParams.get("email") || "").trim().toLowerCase();
       const phoneLast4 = String(url.searchParams.get("phone") || "").replace(/\D+/g, "").slice(-4);
-      const tracking = phoneLast4.length === 4 ? await getOrderTrackingInPg(trackMatch[1], phoneLast4) : null;
+      const tracking =
+        email || phoneLast4.length === 4
+          ? await getOrderTrackingInPg(trackMatch[1], { email, phoneLast4 })
+          : null;
       if (!tracking) {
         return sendJson(res, 404, {
           code: "NOT_FOUND",
-          message: "Pedido não encontrado. Confira o código e os 4 últimos dígitos do telefone usado na compra.",
+          message: "Pedido não encontrado. Confira o código e o e-mail usados na compra.",
           requestId,
         });
       }
@@ -487,9 +499,20 @@ export async function handleApiRequest(req, res, url) {
     return sendJson(res, 404, { code: "NOT_FOUND", message: "Endpoint não encontrado.", requestId });
   } catch (err) {
     const status = err.status || 500;
+    if (status >= 500) {
+      process.stderr.write(
+        `[api-error] ${requestId} ${req.method} ${url.pathname} (${status}): ${err?.code || "ERR"} ${err?.message || err}\n`
+      );
+    }
+    const clientMessage =
+      status < 500
+        ? err.message
+        : err.code === "DATABASE_NOT_CONFIGURED"
+          ? "Banco de dados não configurado neste ambiente."
+          : "Erro interno ao processar sua solicitação.";
     return sendJson(res, status, {
       code: err.code || "INTERNAL_ERROR",
-      message: status < 500 ? err.message : "Erro interno ao processar sua solicitação.",
+      message: clientMessage,
       details: err.details || undefined,
       requestId,
     });

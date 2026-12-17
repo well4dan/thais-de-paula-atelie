@@ -5,20 +5,20 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Finalizar Encomenda e Entrega | Thaís de Paula Ateliê</title>
   <meta name="description" content="Finalize seu pedido de papelaria personalizada no Thaís de Paula Ateliê escolhendo entre envio ou retirada combinada e pagamento simulado por Pix ou cartão.">
-  <link rel="canonical" href="https://thaisdepaulaatelie.com.br/checkout.html">
+  <link rel="canonical" href="https://www.thaisdepaulatelie.com.br/checkout.html">
   <meta name="theme-color" content="#FBEDE6">
   <meta property="og:type" content="website">
   <meta property="og:title" content="Finalizar Encomenda e Entrega | Thaís de Paula Ateliê">
   <meta property="og:description" content="Finalize seu pedido de papelaria personalizada no Thaís de Paula Ateliê com pagamento simulado.">
-  <meta property="og:url" content="https://thaisdepaulaatelie.com.br/checkout.html">
-  <meta property="og:image" content="https://thaisdepaulaatelie.com.br/og-image.jpg">
+  <meta property="og:url" content="https://www.thaisdepaulatelie.com.br/checkout.html">
+  <meta property="og:image" content="https://www.thaisdepaulatelie.com.br/og-image.jpg">
   <meta name="twitter:card" content="summary_large_image">
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
     "@type": "CheckoutPage",
     "name": "Finalizar Pedido Thaís de Paula Ateliê",
-    "url": "https://thaisdepaulaatelie.com.br/checkout.html"
+    "url": "https://www.thaisdepaulatelie.com.br/checkout.html"
   }
   </script>
 
@@ -82,8 +82,9 @@
                   <span class="field__error" id="err-c-name"></span>
                 </div>
                 <div class="field">
-                  <label for="c-cpf">CPF (para nota/cobrança) *</label>
-                  <input class="input" id="c-cpf" type="text" inputmode="numeric" maxlength="14" required placeholder="000.000.000-00" autocomplete="off">
+                  <label for="c-cpf">CPF (opcional na demonstração)</label>
+                  <input class="input" id="c-cpf" type="text" inputmode="numeric" maxlength="14" placeholder="000.000.000-00 (opcional na demo)" autocomplete="off">
+                  <span class="field__hint">Em produção real, o meio de pagamento/nota fiscal pode exigir CPF válido.</span>
                   <span class="field__error" id="err-c-cpf"></span>
                 </div>
                 <div class="field">
@@ -110,7 +111,7 @@
 
               <div id="address-fields" class="form-grid" style="margin-top:1.25rem" hidden>
                 <div class="field full">
-                  <p class="field__hint" id="shipping-quote-info">Cambé: Motoboy R$ 10,00 | Londrina: Motoboy R$ 20,00 | Demais cidades: Transportadora Loggi.</p>
+                  <p class="field__hint" id="shipping-quote-info">Informe o CEP de 8 dígitos para calcular o valor e o prazo de entrega (Cambé: Motoboy R$ 10,00 | Londrina: Motoboy R$ 20,00 | Demais cidades: estimativa de demonstração via Loggi; frete grátis acima de R$ 199,00).</p>
                 </div>
                 <div class="field">
                   <label for="c-cep">CEP *</label>
@@ -167,9 +168,10 @@
             <h2>Resumo do pedido</h2>
             <div class="field" style="margin-bottom:1rem">
               <label for="coupon-input">Cupom de desconto</label>
-              <div style="display:flex;gap:0.5rem">
-                <input class="input" id="coupon-input" type="text" placeholder="BEMVINDA10">
+              <div style="display:flex;gap:0.5rem;flex-wrap:wrap">
+                <input class="input" id="coupon-input" type="text" placeholder="BEMVINDA10" style="flex:1;min-width:140px">
                 <button class="btn btn--sm btn--ghost" id="apply-coupon" type="button">Aplicar</button>
+                <button class="btn btn--sm btn--ghost" id="remove-coupon" type="button" hidden>Remover</button>
               </div>
               <span class="field__hint" id="coupon-feedback">Dica de demonstração: teste o cupom BEMVINDA10</span>
             </div>
@@ -184,10 +186,20 @@
     <div class="container">
       <div class="footer-legal">
         <span>© <span data-year>2026</span> Thaís de Paula Ateliê.</span>
+        <div style="display:flex;gap:1rem;flex-wrap:wrap">
+          <a href="/termos-de-uso.html">Termos de uso</a>
+          <a href="/termo-lgpd.html">Termo LGPD</a>
+          <a href="/politica-de-privacidade.html">Política de privacidade</a>
+          <a href="https://wa.me/5543984221611" target="_blank" rel="noopener noreferrer">WhatsApp (43) 98422-1611</a>
+        </div>
         <span>Ambiente de demonstração com pagamentos simulados.</span>
       </div>
     </div>
   </footer>
+
+  <a class="wa-float" href="https://wa.me/5543984221611?text=Ol%C3%A1!%20Tenho%20uma%20d%C3%BAvida%20no%20meu%20pedido." target="_blank" rel="noopener noreferrer" aria-label="Chamar no WhatsApp">
+    <svg class="icon" aria-hidden="true"><use href="/img/icons.svg#i-whatsapp"></use></svg>
+  </a>
 
   <script defer src="/js/vendor/lenis.min.js"></script>
   <script defer src="/js/vendor/gsap.min.js"></script>

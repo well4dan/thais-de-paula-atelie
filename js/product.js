@@ -1,4 +1,4 @@
-// Página do produto: personalização, prévia ao vivo, redimensionamento seguro de foto e adição ao carrinho.
+// Página do produto: personalização, prévia ao vivo, redimensionamento seguro de foto, 404 honesto e adição ao carrinho.
 
 import { $, h, icon, clear, toast, params } from "./dom.js";
 import { money, businessDaysFromNow, date, waLink } from "./format.js";
@@ -6,13 +6,49 @@ import * as store from "./store.js";
 import { modeTag, availability, productCard, selectionsSummary, isOnSale, productBadges } from "./ui.js";
 import { open as openCart } from "./cart.js";
 
-const slug = params().get("p") || "caderno-floral-personalizado";
-let product = store.productBySlug(slug) || store.products()[0];
+const rawSlug = (params().get("p") || "").trim();
+let product = rawSlug ? store.productBySlug(rawSlug) : null;
 
 const selections = {};
 let photoData = null;
 let uploadedAttachments = [];
 let qty = 1;
+
+function markNoIndex() {
+  if (!document.querySelector('meta[name="robots"]')) {
+    const meta = document.createElement("meta");
+    meta.name = "robots";
+    meta.content = "noindex, nofollow";
+    document.head.append(meta);
+  }
+}
+
+function renderNotFound() {
+  markNoIndex();
+  document.title = "Produto não encontrado | Thaís de Paula Ateliê";
+  const crumbLine = $("#crumb-line");
+  const crumbProd = $("#crumb-prod");
+  if (crumbLine) {
+    crumbLine.textContent = "Loja";
+    crumbLine.href = "/loja.html";
+  }
+  if (crumbProd) crumbProd.textContent = "Produto não encontrado";
+  const relSection = $("#related-section");
+  if (relSection) relSection.hidden = true;
+
+  const root = clear($("#product-root"));
+  root.style.gridTemplateColumns = "1fr";
+  root.append(
+    h("div", { class: "bezel", style: "max-width:620px;margin-inline:auto;width:100%" },
+      h("div", { class: "bezel__core checkout-step empty" },
+        icon("search"),
+        h("h1", { class: "section-title", style: "margin-inline:auto", text: "Produto não encontrado" }),
+        h("p", { text: "A peça que você procurou não existe, foi removida ou o endereço está incompleto." }),
+        h("div", { style: "display:flex;gap:0.75rem;flex-wrap:wrap;justify-content:center;margin-top:0.5rem" },
+          h("a", { class: "btn btn--plain", href: "/loja.html" }, "Ver todos os produtos"),
+          h("a", { class: "btn btn--ghost btn--plain", href: "/" }, "Ir para o início"))))
+  );
+}
 
 function readOriginalFileAsBase64(file) {
   return new Promise((resolve, reject) => {
@@ -71,15 +107,26 @@ function resizeImageFile(file, maxSide = 360, quality = 0.78) {
 }
 
 function updatePriceAndPreview() {
+  if (!product) return;
   const unit = store.unitPrice(product, selections);
+  const total = unit * qty;
   const priceEl = $("#prod-price");
-  if (priceEl) priceEl.textContent = money(unit * qty);
-  // Preço "de" acompanha os adicionais escolhidos e a quantidade
+  const priceLabelEl = $("#prod-price-label");
+  if (priceEl) priceEl.textContent = money(total);
+  if (priceLabelEl) {
+    if (qty > 1) {
+      priceLabelEl.hidden = false;
+      priceLabelEl.textContent = `Total para ${qty} unidades (preço unitário: ${money(unit)})`;
+    } else {
+      priceLabelEl.hidden = true;
+      priceLabelEl.textContent = "";
+    }
+  }
   const wasEl = $("#prod-price-was");
   if (wasEl && priceEl) {
     const was = (product.compareAtPrice + (unit - product.price)) * qty;
     wasEl.textContent = money(was);
-    priceEl.setAttribute("aria-label", `De ${money(was)} por ${money(unit * qty)}`);
+    priceEl.setAttribute("aria-label", `De ${money(was)} por ${money(total)}`);
   }
 
   const badge = $("#prod-preview-badge");
@@ -150,7 +197,7 @@ function buildOptionField(opt) {
   }
 
   if (opt.type === "photo") {
-    const thumb = h("img", { class: "photo-drop__thumb", src: product.image, alt: "Prévia da foto", width: 64, height: 64 });
+    const thumb = h("img", { class: "photo-drop__thumb", src: product.image, alt: `Prévia da foto em ${product.name}`, width: 64, height: 64 });
     const status = h("span", {
       class: "field__hint",
       text: "JPG, PNG ou WebP até 8 MB (você pode selecionar 1 ou mais imagens). Os arquivos originais ficam disponíveis para produção da arte e são apagados automaticamente após 7 dias.",
@@ -171,7 +218,6 @@ function buildOptionField(opt) {
           thumb.src = photoData;
           const newAttachments = [];
           for (const f of files) {
-            // Na Vercel cada requisição aceita até ~4,5 MB: envia original até 3 MB e otimiza acima disso em 2400px (alta impressão)
             const usePrintOptimize = f.size > 3 * 1024 * 1024;
             const payloadBase64 = usePrintOptimize ? await resizeImageFile(f, 2400, 0.9) : await readOriginalFileAsBase64(f);
             const payloadMime = usePrintOptimize ? "image/jpeg" : f.type || "image/jpeg";
@@ -237,8 +283,17 @@ function validateOptions() {
 }
 
 function renderProduct() {
-  document.title = `${product.name} | Thaís de Paula Ateliê`;
+  if (!product) {
+    renderNotFound();
+    return;
+  }
+
   const root = clear($("#product-root"));
+  root.style.gridTemplateColumns = "";
+  const relSection = $("#related-section");
+  if (relSection) relSection.hidden = false;
+
+  document.title = `${product.name} | Thaís de Paula Ateliê`;
   const line = store.lineBySlug(product.line);
   const cfg = store.settings();
   const estDays = product.mode === "demanda" ? product.leadDays : cfg.readyShipDays;
@@ -290,12 +345,12 @@ function renderProduct() {
   const soldOut = product.mode === "pronta" && product.stock <= 0;
 
   formEl.append(
-    h("div", { style: "display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:1rem;padding-top:0.5rem" },
+    h("div", { class: "product-form__buy" },
       h("div", { class: "qty" },
         h("button", { type: "button", "aria-label": "Diminuir quantidade", onclick: () => setQty(qty - 1) }, icon("minus")),
         qtyOut,
         h("button", { type: "button", "aria-label": "Aumentar quantidade", onclick: () => setQty(qty + 1) }, icon("plus"))),
-      h("button", { class: "btn", type: "submit", disabled: soldOut, style: "flex:1" },
+      h("button", { class: "btn", type: "submit", disabled: soldOut },
         h("span", { text: soldOut ? "Esgotado" : "Adicionar ao carrinho" }),
         h("span", { class: "btn__dot" }, icon("bag")))),
     h("a", {
@@ -316,7 +371,8 @@ function renderProduct() {
         h("span", { class: "tag" }, icon("clock"), availability(product))),
       h("h1", { class: "section-title", style: "margin-top:0.75rem", text: product.name }),
       isOnSale(product) ? h("p", { class: "price__was", id: "prod-price-was", style: "font-size:var(--t-lg);margin-top:0.6rem", "aria-hidden": "true", text: money(product.compareAtPrice) }) : null,
-      h("p", { class: `price${isOnSale(product) ? " price--promo" : ""}`, id: "prod-price", style: `font-size:2rem;margin-top:${isOnSale(product) ? "0" : "0.6rem"}`, text: money(product.price) }),
+      h("p", { class: "field__hint", id: "prod-price-label", hidden: true, style: "margin-top:0.5rem;font-weight:600;color:var(--rose-deep)" }),
+      h("p", { class: `price${isOnSale(product) ? " price--promo" : ""}`, id: "prod-price", style: `font-size:2rem;margin-top:${isOnSale(product) ? "0" : "0.4rem"}`, text: money(product.price) }),
       h("p", { class: "section-lead", style: "margin-top:0.75rem", text: product.description }),
       h("p", { class: "field__hint", style: "margin-top:0.6rem", text: `Previsão de ficar pronto ou sair do ateliê: até ${estDate}.` }),
       formEl));
@@ -331,8 +387,13 @@ function renderProduct() {
 renderProduct();
 
 window.addEventListener("storage", () => {
-  const fresh = store.productBySlug(slug) || store.products()[0];
-  if (!fresh) return;
+  if (!rawSlug) return;
+  const fresh = store.productBySlug(rawSlug);
+  if (!fresh) {
+    product = null;
+    renderProduct();
+    return;
+  }
   const prevOpts = JSON.stringify(product?.options || []);
   const nextOpts = JSON.stringify(fresh.options || []);
   const changedMeta =
