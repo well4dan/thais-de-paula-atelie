@@ -2,7 +2,7 @@
 
 import crypto from "node:crypto";
 import {
-  registerUser,
+  registerUserWithSession,
   authenticateUser,
   createSession,
   getSession,
@@ -45,6 +45,59 @@ import {
 } from "./http-utils.mjs";
 
 export { checkRateLimit, clearRateLimitsForTest } from "./http-utils.mjs";
+
+const TLS_ERROR_CODES = new Set([
+  "SELF_SIGNED_CERT_IN_CHAIN",
+  "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
+  "DEPTH_ZERO_SELF_SIGNED_CERT",
+  "CERT_HAS_EXPIRED",
+  "ERR_TLS_CERT_ALTNAME_INVALID",
+]);
+
+const CONNECTION_ERROR_CODES = new Set([
+  "ECONNREFUSED",
+  "ETIMEDOUT",
+  "ENOTFOUND",
+  "EHOSTUNREACH",
+  "ECONNRESET",
+  "57P01",
+  "57P03",
+  "08001",
+  "08006",
+]);
+
+export function sanitizeErrorSummary(raw) {
+  return String(raw ?? "")
+    .replace(/([a-z][a-z0-9+.-]*:\/\/)[^@\s]+@/gi, "$1***@")
+    .replace(/[^\s@,;:"']+@[^\s@,;:"']+\.[^\s@,;:"']+/g, "[redacted-email]")
+    .replace(/\b\d{3}\.?\d{3}\.?\d{3}-?\d{2}\b/g, "[redacted-cpf]")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 240);
+}
+
+export function classifyServerError(err) {
+  const code = String(err?.code || "").trim();
+  if (code === "DATABASE_NOT_CONFIGURED") {
+    return { internalCode: "DB_NOT_CONFIGURED", publicCode: "DATABASE_NOT_CONFIGURED", isConfigUnavailable: true };
+  }
+  if (code === "APP_SECRET_NOT_CONFIGURED") {
+    return { internalCode: "APP_SECRET_NOT_CONFIGURED", publicCode: "APP_SECRET_NOT_CONFIGURED", isConfigUnavailable: true };
+  }
+  if (TLS_ERROR_CODES.has(code)) {
+    return { internalCode: "DB_TLS_ERROR", publicCode: "INTERNAL_ERROR", isConfigUnavailable: false };
+  }
+  if (CONNECTION_ERROR_CODES.has(code)) {
+    return { internalCode: "DB_CONNECTION_ERROR", publicCode: "INTERNAL_ERROR", isConfigUnavailable: false };
+  }
+  if (code === "28P01" || code === "28000") {
+    return { internalCode: "DB_AUTH_ERROR", publicCode: "INTERNAL_ERROR", isConfigUnavailable: false };
+  }
+  if (code === "42P01" || code === "42703" || code === "42501") {
+    return { internalCode: "DB_SCHEMA_OR_PERMISSION_ERROR", publicCode: "INTERNAL_ERROR", isConfigUnavailable: false };
+  }
+  return { internalCode: "UNEXPECTED_SERVER_ERROR", publicCode: "INTERNAL_ERROR", isConfigUnavailable: false };
+}
 
 const COOKIE_NAME = "tp_session";
 const isHttpsCookie = () => process.env.NODE_ENV === "production" || process.env.VERCEL === "1";
@@ -272,8 +325,7 @@ export async function handleApiRequest(req, res, url) {
       }
 
       const clean = validateRegistration(body);
-      const user = await registerUser({ ...clean, ip, userAgent, requestId });
-      const session = await createSession({ userId: user.id, ip, userAgent });
+      const { user, session } = await registerUserWithSession({ ...clean, ip, userAgent, requestId });
 
       return sendJson(
         res,
@@ -420,23 +472,33 @@ export async function handleApiRequest(req, res, url) {
     return sendJson(res, 404, { code: "NOT_FOUND", message: "Endpoint não encontrado.", requestId });
   } catch (err) {
     const status = err.status || 500;
+    const classified = status >= 500 ? classifyServerError(err) : null;
     if (status >= 500) {
-      process.stderr.write(
-        `[api-error] ${requestId} ${req.method} ${url.pathname} (${status}): ${err?.code || "ERR"} ${err?.message || err}\n`
-      );
+      const logEntry = {
+        event: "api_error",
+        ts: new Date().toISOString(),
+        requestId,
+        method: req.method,
+        path: url.pathname,
+        status,
+        internalCode: classified.internalCode,
+        driverCode: err?.code ? String(err.code) : null,
+        pgTable: err?.table || null,
+        pgConstraint: err?.constraint || null,
+        summary: sanitizeErrorSummary(err?.message || String(err)),
+      };
+      process.stderr.write(`${JSON.stringify(logEntry)}\n`);
     }
-    const isConfigUnavailable =
-      err.code === "DATABASE_NOT_CONFIGURED" || err.code === "APP_SECRET_NOT_CONFIGURED";
     const clientMessage =
       status < 500
         ? err.message
-        : isConfigUnavailable
+        : classified.isConfigUnavailable
           ? "O serviço de cadastro e conta está temporariamente indisponível. Você ainda pode comprar como visitante normalmente."
           : "Erro interno ao processar sua solicitação.";
     return sendJson(res, status, {
-      code: err.code || "INTERNAL_ERROR",
+      code: status < 500 ? (err.code || "BAD_REQUEST") : classified.publicCode,
       message: clientMessage,
-      details: err.details || undefined,
+      details: status < 500 ? (err.details || undefined) : undefined,
       requestId,
     });
   }

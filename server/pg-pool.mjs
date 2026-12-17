@@ -13,15 +13,78 @@ const MIGRATIONS_DIR = fileURLToPath(new URL("../supabase/migrations", import.me
 const isServerless = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
 
 const rawDatabaseUrl =
-  process.env.DATABASE_URL ||
-  process.env.POSTGRES_URL ||
-  process.env.POSTGRES_PRISMA_URL ||
-  process.env.POSTGRES_URL_NON_POOLING ||
-  process.env.SUPABASE_DB_URL ||
-  "";
+  [
+    process.env.DATABASE_URL,
+    process.env.POSTGRES_URL,
+    process.env.POSTGRES_PRISMA_URL,
+    process.env.POSTGRES_URL_NON_POOLING,
+    process.env.SUPABASE_DB_URL,
+  ].find((v) => typeof v === "string" && v.trim()) || "";
+
+function stripOuterQuotes(value) {
+  return String(value ?? "").trim().replace(/^["']|["']$/g, "").trim();
+}
 
 function normalizeDatabaseUrl(rawUrl) {
-  return String(rawUrl).trim().replace(/:\[([^\]]+)\]@/, (_, pw) => `:${encodeURIComponent(pw)}@`);
+  return stripOuterQuotes(rawUrl).replace(/:\[([^\]]+)\]@/, (_, pw) => `:${encodeURIComponent(pw)}@`);
+}
+
+function normalizeCaCert(rawCa) {
+  const cleaned = stripOuterQuotes(rawCa);
+  return cleaned ? cleaned.replace(/\\n/g, "\n") : "";
+}
+
+/**
+ * Monta a configuração do Pool PostgreSQL removendo `sslmode` da query string
+ * para evitar que o pg-connection-string sobrescreva `ssl.rejectUnauthorized`.
+ */
+export function buildPoolConfig(
+  rawUrl,
+  {
+    isServerless: serverless = isServerless,
+    caCert = process.env.DATABASE_CA_CERT || process.env.SUPABASE_CA_CERT || "",
+  } = {}
+) {
+  const normalized = normalizeDatabaseUrl(rawUrl);
+  let cleanedUrl = normalized;
+  let sslmode = "";
+  let isLocalhost = false;
+
+  try {
+    const parsed = new URL(normalized);
+    const host = (parsed.hostname || "").toLowerCase();
+    isLocalhost = host === "localhost" || host === "127.0.0.1" || host === "::1" || host === "[::1]";
+    sslmode = (parsed.searchParams.get("sslmode") || "").toLowerCase();
+    parsed.searchParams.delete("sslmode");
+    parsed.searchParams.delete("uselibpqcompat");
+    cleanedUrl = parsed.toString();
+  } catch {
+    isLocalhost = /(?:^|[@/])(localhost|127\.0\.0\.1|\[?::1\]?)(?:[:/?]|$)/i.test(normalized);
+    const m = normalized.match(/[?&]sslmode=([^&]+)/i);
+    sslmode = m ? decodeURIComponent(m[1]).toLowerCase() : "";
+    cleanedUrl = normalized
+      .replace(/([?&])(sslmode|uselibpqcompat)=[^&]*(&|$)/gi, (_, sep, __, tail) => (sep === "?" && tail ? "?" : tail ? sep : ""))
+      .replace(/[?&]+$/, "");
+  }
+
+  const ca = normalizeCaCert(caCert);
+  let ssl;
+  if (isLocalhost || sslmode === "disable") {
+    ssl = false;
+  } else if (ca) {
+    ssl = { rejectUnauthorized: true, ca };
+  } else {
+    ssl = { rejectUnauthorized: false };
+  }
+
+  return {
+    connectionString: cleanedUrl,
+    ssl,
+    max: serverless ? 3 : 10,
+    // Em serverless fecha conexões ociosas mais rápido; em servidor contínuo mantém por 5 min para agilizar o painel
+    idleTimeoutMillis: serverless ? 10_000 : 5 * 60 * 1000,
+    connectionTimeoutMillis: 15000,
+  };
 }
 
 function createMissingDatabaseStub() {
@@ -38,18 +101,8 @@ function createMissingDatabaseStub() {
   };
 }
 
-const connectionString = rawDatabaseUrl ? normalizeDatabaseUrl(rawDatabaseUrl) : "";
-const isLocalhost = /localhost|127\.0\.0\.1/.test(connectionString);
-
-export const pool = connectionString
-  ? new Pool({
-      connectionString,
-      ssl: isLocalhost ? false : { rejectUnauthorized: false },
-      max: isServerless ? 3 : 10,
-      // Em serverless fecha conexões ociosas mais rápido; em servidor contínuo mantém por 5 min para agilizar o painel
-      idleTimeoutMillis: isServerless ? 10_000 : 5 * 60 * 1000,
-      connectionTimeoutMillis: 15000,
-    })
+export const pool = rawDatabaseUrl
+  ? new Pool(buildPoolConfig(rawDatabaseUrl, { isServerless }))
   : createMissingDatabaseStub();
 
 export async function pingKeepAlive(source = "interval") {

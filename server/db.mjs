@@ -42,19 +42,56 @@ export async function writeAudit(clientOrPool, { requestId, actorId = null, acti
 
 /* ==================== IDENTIDADE, SESSÕES E LGPD ==================== */
 
-export async function registerUser({
-  name,
-  email,
-  phone,
-  cpfDigits,
-  password,
-  address,
-  termsVersion,
-  lgpdVersion,
-  ip,
-  userAgent,
-  requestId,
-}) {
+function mapUniqueConstraintError(err) {
+  if (err?.code !== "23505") return null;
+  const target = `${err.constraint || ""} ${err.detail || ""}`;
+  if (/email/i.test(target)) {
+    return new ConflictError("Já existe uma conta cadastrada com este e-mail.", "email");
+  }
+  if (/cpf/i.test(target)) {
+    return new ConflictError("Já existe uma conta cadastrada com este CPF.", "cpf");
+  }
+  return new ConflictError("Estes dados já estão cadastrados em outra conta.");
+}
+
+async function insertSession(clientOrPool, { userId, ip, userAgent }) {
+  const rawToken = generateToken(32);
+  const tokenHash = sha256Hex(rawToken);
+  const csrfToken = generateToken(24);
+  const expires = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+
+  await clientOrPool.query(
+    `INSERT INTO public.sessions (token_hash, user_id, csrf_token, ip_hash, user_agent, created_at, expires_at)
+     VALUES ($1,$2,$3,$4,$5,NOW(),$6)`,
+    [
+      tokenHash,
+      userId,
+      csrfToken,
+      blindIndex(ip || "0.0.0.0"),
+      String(userAgent || "unknown").slice(0, 250),
+      expires.toISOString(),
+    ]
+  );
+
+  return { rawToken, csrfToken, expiresAt: expires.toISOString() };
+}
+
+async function registerUserInternal(
+  {
+    name,
+    email,
+    phone,
+    cpfDigits,
+    password,
+    address,
+    termsVersion,
+    lgpdVersion,
+    ip,
+    userAgent,
+    requestId,
+  },
+  { withSession = false } = {}
+) {
   await ensureDatabaseReady();
   const emailLower = email.toLowerCase();
   const cpfIdx = blindIndex(cpfDigits);
@@ -123,6 +160,8 @@ export async function registerUser({
       ]
     );
 
+    const session = withSession ? await insertSession(client, { userId, ip, userAgent }) : null;
+
     await writeAudit(client, {
       requestId,
       actorId: userId,
@@ -130,14 +169,25 @@ export async function registerUser({
       details: { termsVersion, lgpdVersion },
     });
 
+    const profile = await getUserProfile(userId, client);
     await client.query("COMMIT");
-    return await getUserProfile(userId);
+    return withSession ? { user: profile, session } : profile;
   } catch (err) {
-    await client.query("ROLLBACK");
+    await client.query("ROLLBACK").catch(() => {});
+    const conflict = mapUniqueConstraintError(err);
+    if (conflict) throw conflict;
     throw err;
   } finally {
     client.release();
   }
+}
+
+export async function registerUser(params) {
+  return registerUserInternal(params, { withSession: false });
+}
+
+export async function registerUserWithSession(params) {
+  return registerUserInternal(params, { withSession: true });
 }
 
 export async function authenticateUser({ email, password, requestId }) {
@@ -171,25 +221,7 @@ export async function authenticateUser({ email, password, requestId }) {
 
 export async function createSession({ userId, ip, userAgent }) {
   await ensureDatabaseReady();
-  const rawToken = generateToken(32);
-  const tokenHash = sha256Hex(rawToken);
-  const csrfToken = generateToken(24);
-  const expires = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
-
-  await pool.query(
-    `INSERT INTO public.sessions (token_hash, user_id, csrf_token, ip_hash, user_agent, created_at, expires_at)
-     VALUES ($1,$2,$3,$4,$5,NOW(),$6)`,
-    [
-      tokenHash,
-      userId,
-      csrfToken,
-      blindIndex(ip || "0.0.0.0"),
-      String(userAgent || "unknown").slice(0, 250),
-      expires.toISOString(),
-    ]
-  );
-
-  return { rawToken, csrfToken, expiresAt: expires.toISOString() };
+  return insertSession(pool, { userId, ip, userAgent });
 }
 
 export async function getSession(rawToken) {
@@ -225,9 +257,9 @@ export async function revokeAllUserSessions(userId) {
   await pool.query("UPDATE public.sessions SET revoked_at = NOW() WHERE user_id = $1 AND revoked_at IS NULL", [userId]);
 }
 
-export async function getUserProfile(userId) {
-  await ensureDatabaseReady();
-  const { rows: uRows } = await pool.query(
+export async function getUserProfile(userId, clientOrPool = pool) {
+  if (clientOrPool === pool) await ensureDatabaseReady();
+  const { rows: uRows } = await clientOrPool.query(
     `SELECT id, name, email, phone, cpf_masked, role, created_at, updated_at
      FROM public.users WHERE id = $1 AND deleted_at IS NULL`,
     [userId]
@@ -235,13 +267,13 @@ export async function getUserProfile(userId) {
   const u = uRows[0];
   if (!u) return null;
 
-  const { rows: aRows } = await pool.query(
+  const { rows: aRows } = await clientOrPool.query(
     `SELECT cep, street, number, complement, district, city, uf
      FROM public.addresses WHERE user_id = $1 ORDER BY is_default DESC, updated_at DESC LIMIT 1`,
     [userId]
   );
 
-  const { rows: consents } = await pool.query(
+  const { rows: consents } = await clientOrPool.query(
     `SELECT terms_version, lgpd_version, accepted_at
      FROM public.consent_logs WHERE user_id = $1 ORDER BY accepted_at DESC`,
     [userId]
@@ -331,7 +363,9 @@ export async function updateUserProfile(userId, { name, phone, cpfDigits = null,
     await writeAudit(client, { requestId, actorId: userId, action: "PROFILE_UPDATED", details: {} });
     await client.query("COMMIT");
   } catch (err) {
-    await client.query("ROLLBACK");
+    await client.query("ROLLBACK").catch(() => {});
+    const conflict = mapUniqueConstraintError(err);
+    if (conflict) throw conflict;
     throw err;
   } finally {
     client.release();

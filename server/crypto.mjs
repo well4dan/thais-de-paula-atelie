@@ -11,10 +11,14 @@ import path from "node:path";
 const DATA_DIR = path.resolve(process.cwd(), "data");
 const SECRET_FILE = path.join(DATA_DIR, ".secret_key");
 
+function normalizeAppSecretHex(raw) {
+  return String(raw ?? "").trim().replace(/^["']|["']$/g, "").trim();
+}
+
 function loadMasterKey() {
-  const fromEnv = process.env.APP_SECRET_HEX;
-  if (fromEnv && /^[0-9a-fA-F]{64}$/.test(fromEnv.trim())) {
-    return Buffer.from(fromEnv.trim(), "hex");
+  const fromEnv = normalizeAppSecretHex(process.env.APP_SECRET_HEX);
+  if (fromEnv && /^[0-9a-fA-F]{64}$/.test(fromEnv)) {
+    return Buffer.from(fromEnv, "hex");
   }
   if (process.env.VERCEL === "1") {
     throw Object.assign(
@@ -26,7 +30,7 @@ function loadMasterKey() {
   }
   fs.mkdirSync(DATA_DIR, { recursive: true });
   if (fs.existsSync(SECRET_FILE)) {
-    const hex = fs.readFileSync(SECRET_FILE, "utf8").trim();
+    const hex = normalizeAppSecretHex(fs.readFileSync(SECRET_FILE, "utf8"));
     if (/^[0-9a-fA-F]{64}$/.test(hex)) return Buffer.from(hex, "hex");
   }
   const generated = crypto.randomBytes(32);
@@ -38,7 +42,7 @@ let cachedKeys = null;
 let cachedEnvHex = null;
 
 function getKeys() {
-  const currentHex = String(process.env.APP_SECRET_HEX || "").trim();
+  const currentHex = normalizeAppSecretHex(process.env.APP_SECRET_HEX);
   if (cachedKeys && cachedEnvHex === currentHex) {
     return cachedKeys;
   }

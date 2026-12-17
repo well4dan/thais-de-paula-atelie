@@ -7,9 +7,10 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
+import pg from "pg";
 
-const { handleApiRequest, clearRateLimitsForTest } = await import("../server/auth-routes.mjs");
-const { pool, ensureDatabaseReady } = await import("../server/pg-pool.mjs");
+const { handleApiRequest, classifyServerError, sanitizeErrorSummary, clearRateLimitsForTest } = await import("../server/auth-routes.mjs");
+const { pool, buildPoolConfig, ensureDatabaseReady } = await import("../server/pg-pool.mjs");
 const { PRODUCTS } = await import("../js/data/seed.js");
 const { businessDaysLabel } = await import("../js/format.js");
 
@@ -528,6 +529,124 @@ test("Fluxos públicos QA: Cupom, Pedido + Idempotência, Rastreio por E-mail, S
         await pool.query("DELETE FROM public.users WHERE id = ANY($1::uuid[])", [createdUserIds]).catch(() => {});
       }
       await pool.query("UPDATE public.products SET stock = 12 WHERE id = 'p04'").catch(() => {});
+    }
+  });
+
+  await t.test("QA-9. Pool PostgreSQL ignora sslmode=require do Supabase sem SELF_SIGNED_CERT_IN_CHAIN, logs sanitizados e registro atômico", async () => {
+    const cfg1 = buildPoolConfig("postgresql://user:pass@aws-1-us-west-2.pooler.supabase.com:6543/postgres?sslmode=require&supa=base-pooler.x", {
+      isServerless: true,
+      caCert: "",
+    });
+    assert.deepEqual(cfg1.ssl, { rejectUnauthorized: false });
+    assert.equal(cfg1.connectionString.includes("sslmode="), false);
+    assert.equal(cfg1.connectionString.includes("supa=base-pooler.x"), true);
+
+    const cfgQuoted = buildPoolConfig('  "postgresql://user:[s3nh@!]@host.supabase.co:5432/postgres?sslmode=require"  ', {
+      isServerless: false,
+      caCert: "",
+    });
+    assert.equal(cfgQuoted.connectionString.includes("%40"), true);
+    assert.equal(cfgQuoted.connectionString.includes("sslmode="), false);
+    assert.deepEqual(cfgQuoted.ssl, { rejectUnauthorized: false });
+
+    const cfgLocal = buildPoolConfig("postgresql://postgres:postgres@localhost:5432/postgres", { caCert: "" });
+    assert.equal(cfgLocal.ssl, false);
+
+    const cfgCa = buildPoolConfig("postgresql://user:pass@db.supabase.co:5432/postgres?sslmode=require", {
+      caCert: "-----BEGIN CERTIFICATE-----\\nTESTCERT\\n-----END CERTIFICATE-----",
+    });
+    assert.equal(cfgCa.ssl.rejectUnauthorized, true);
+    assert.equal(cfgCa.ssl.ca.includes("\nTESTCERT\n"), true);
+
+    if (process.env.DATABASE_URL) {
+      const baseDbUrl = process.env.DATABASE_URL.trim();
+      const vercelStyleUrl = `${baseDbUrl}${baseDbUrl.includes("?") ? "&" : "?"}sslmode=require&supa=base-pooler.x`;
+      const tlsPool = new pg.Pool(buildPoolConfig(vercelStyleUrl, { isServerless: true, caCert: "" }));
+      try {
+        const { rows } = await tlsPool.query("SELECT 1 AS ok");
+        assert.equal(rows[0]?.ok, 1);
+      } finally {
+        await tlsPool.end();
+      }
+    }
+
+    const tlsClass = classifyServerError({ code: "SELF_SIGNED_CERT_IN_CHAIN" });
+    assert.equal(tlsClass.internalCode, "DB_TLS_ERROR");
+    assert.equal(tlsClass.publicCode, "INTERNAL_ERROR");
+    assert.equal(tlsClass.isConfigUnavailable, false);
+
+    const cfgClass = classifyServerError({ code: "DATABASE_NOT_CONFIGURED" });
+    assert.equal(cfgClass.internalCode, "DB_NOT_CONFIGURED");
+    assert.equal(cfgClass.publicCode, "DATABASE_NOT_CONFIGURED");
+    assert.equal(cfgClass.isConfigUnavailable, true);
+
+    const sanitized = sanitizeErrorSummary(
+      "Falha em postgresql://postgres:SenhaSecreta123@db.host:5432/postgres para cliente@exemplo.com CPF 123.456.789-01"
+    );
+    assert.equal(sanitized.includes("SenhaSecreta123"), false);
+    assert.equal(sanitized.includes("cliente@exemplo.com"), false);
+    assert.equal(sanitized.includes("123.456.789-01"), false);
+
+    clearRateLimitsForTest();
+    const ts = Date.now();
+    const raceEmail = `qa.race.${ts}@exemplo.com.br`;
+    const raceNine = String(ts).slice(-9).padStart(9, "7");
+    const makeCpf = (seed) => {
+      const d = seed.split("").map(Number);
+      let s1 = 0;
+      for (let i = 0; i < 9; i += 1) s1 += d[i] * (10 - i);
+      let d1 = (s1 * 10) % 11;
+      if (d1 === 10) d1 = 0;
+      d.push(d1);
+      let s2 = 0;
+      for (let i = 0; i < 10; i += 1) s2 += d[i] * (11 - i);
+      let d2 = (s2 * 10) % 11;
+      if (d2 === 10) d2 = 0;
+      d.push(d2);
+      return d.join("");
+    };
+    const racePayload = {
+      name: "Teste Concorrencia Cadastro",
+      email: raceEmail,
+      phone: "43998887766",
+      cpf: makeCpf(raceNine),
+      password: "Forte@2026!QaRace",
+      address: {
+        cep: "86010-150",
+        street: "Rua Teste Race",
+        number: "10",
+        complement: "",
+        district: "Centro",
+        city: "Londrina",
+        uf: "PR",
+      },
+      acceptTerms: true,
+      acceptLgpd: true,
+    };
+
+    try {
+      const [rA, rB] = await Promise.all([
+        fetch(`${baseUrl}/api/v1/auth/register`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(racePayload),
+        }),
+        fetch(`${baseUrl}/api/v1/auth/register`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(racePayload),
+        }),
+      ]);
+      const statuses = [rA.status, rB.status].sort((a, b) => a - b);
+      assert.deepEqual(statuses, [201, 409]);
+
+      const { rows: countRows } = await pool.query(
+        "SELECT id FROM public.users WHERE email = $1",
+        [raceEmail]
+      );
+      assert.equal(countRows.length, 1);
+    } finally {
+      await pool.query("DELETE FROM public.users WHERE email = $1", [raceEmail]).catch(() => {});
     }
   });
 });

@@ -2,7 +2,7 @@
 // Preserva o caminho original reescrito via vercel.json (__tp_route) sem expor arquivos internos.
 
 import "../server/env.mjs";
-import { handleApiRequest } from "../server/auth-routes.mjs";
+import { classifyServerError, handleApiRequest, sanitizeErrorSummary } from "../server/auth-routes.mjs";
 import { applySecurityHeaders, sendJson } from "../server/http-utils.mjs";
 import { serveMedia } from "../server/media.mjs";
 
@@ -71,11 +71,24 @@ export default async function handler(req, res) {
 
     return sendJson(res, 404, { code: "NOT_FOUND", message: "Endpoint não encontrado." });
   } catch (err) {
-    process.stderr.write(`[vercel-api] ${err?.stack || err?.message || err}\n`);
+    const status = err?.status || 500;
+    const classified = classifyServerError(err);
+    process.stderr.write(
+      `${JSON.stringify({
+        event: "vercel_handler_error",
+        ts: new Date().toISOString(),
+        path: url?.pathname || "/",
+        method: req?.method || "GET",
+        status,
+        internalCode: classified.internalCode,
+        driverCode: err?.code ? String(err.code) : null,
+        summary: sanitizeErrorSummary(err?.message || String(err)),
+      })}\n`
+    );
     if (!res.headersSent) {
-      return sendJson(res, err?.status || 500, {
-        code: err?.code || "INTERNAL_ERROR",
-        message: "Erro interno no servidor.",
+      return sendJson(res, status, {
+        code: status < 500 ? (err?.code || "BAD_REQUEST") : classified.publicCode,
+        message: status < 500 ? (err?.message || "Requisição inválida.") : "Erro interno no servidor.",
       });
     }
   }
