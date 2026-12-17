@@ -108,6 +108,11 @@ export function plural(n, one, many) {
   return `${n} ${n === 1 ? one : many}`;
 }
 
+export function businessDaysLabel(days) {
+  const n = Math.max(0, Math.round(Number(days) || 0));
+  return `${n} ${n === 1 ? "dia útil" : "dias úteis"}`;
+}
+
 export function slugify(text) {
   return String(text)
     .normalize("NFD")

@@ -5,6 +5,7 @@ import { initCart } from "./cart.js";
 import { initMotion } from "./motion.js";
 import { fetchCurrentUser, logoutAccount } from "./auth-client.js";
 import { h, icon, toast } from "./dom.js";
+import { money } from "./format.js";
 import { initSiteContent } from "./site-content.js";
 
 function renderLoggedOutAccount(slot) {
@@ -167,6 +168,17 @@ function initHeaderSearch() {
   });
 }
 
+function initFreeShippingLabels() {
+  const sync = () => {
+    const val = money(store.settings().freeShippingMin ?? 19900);
+    document.querySelectorAll("[data-free-shipping-min]").forEach((el) => {
+      el.textContent = val;
+    });
+  };
+  sync();
+  window.addEventListener("storage", sync);
+}
+
 function initYear() {
   document.querySelectorAll("[data-year]").forEach((el) => {
     el.textContent = String(new Date().getFullYear());
@@ -179,6 +191,7 @@ for (const step of [
   initMenu,
   initDemoBar,
   initHeaderSearch,
+  initFreeShippingLabels,
   initYear,
   initCart,
   initAuthHeader,

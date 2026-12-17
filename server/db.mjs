@@ -1163,6 +1163,7 @@ export async function createOrderInPg(orderInput, userId = null, requestId = nul
     }
 
     const shippingMethod = orderInput.shipping?.method === "envio" ? "envio" : "retirada";
+    const netSubtotal = Math.max(0, subtotal - discount);
     const totalQty = computedItems.reduce((sum, it) => sum + it.qty, 0);
     const shipQuote = await calculateShippingQuote({
       method: shippingMethod,
@@ -1170,11 +1171,11 @@ export async function createOrderInPg(orderInput, userId = null, requestId = nul
       city: orderInput.shipping?.city || "",
       uf: orderInput.shipping?.uf || "",
       itemsCount: totalQty,
-      subtotal,
+      subtotal: netSubtotal,
       settings: storeCfg,
     });
     const shippingCost = shipQuote.priceCents;
-    const total = Math.max(0, subtotal - discount + shippingCost);
+    const total = Math.max(0, netSubtotal + shippingCost);
     const serverTotals = { subtotal, discount, shipping: shippingCost, total };
 
     await client.query("SELECT pg_advisory_xact_lock(741852964)");

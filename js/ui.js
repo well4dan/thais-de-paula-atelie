@@ -1,8 +1,69 @@
 // Peças de UI reutilizadas na home, loja e produto.
 
 import { h, icon, toast } from "./dom.js";
-import { money } from "./format.js";
+import { money, businessDaysLabel } from "./format.js";
 import * as store from "./store.js";
+
+const DEMO_IMAGE_MAP = {
+  "imas-personalizados-com-foto": {
+    demoSrc: "/img/p-imas.webp",
+    badge: "Foto ilustrativa (demo)",
+    note: "Imagem ilustrativa compartilhada na linha de ímãs. Aguardando foto real dos ímãs personalizados com foto da cliente.",
+  },
+  "dupla-imas-flor-e-coracao": {
+    demoSrc: "/img/p-imas.webp",
+    badge: "Foto ilustrativa (demo)",
+    note: "Imagem ilustrativa compartilhada na linha de ímãs. Aguardando foto real exclusiva desta dupla.",
+  },
+  "calendario-de-mesa-personalizado": {
+    demoSrc: "/img/p-calendario.webp",
+    badge: "Foto ilustrativa (demo)",
+    note: "Imagem ilustrativa de demonstração (exibe texto 'APRIL 2024' em inglês). A peça real é produzida em português no ano vigente.",
+  },
+  "calendario-de-mesa-floral-a6": {
+    demoSrc: "/img/p-calendario.webp",
+    badge: "Foto ilustrativa (demo)",
+    note: "Imagem ilustrativa de demonstração (exibe texto 'APRIL 2024' em inglês). A peça real é produzida em português com feriados nacionais.",
+  },
+  "agenda-diaria-personalizada": {
+    demoSrc: "/img/p-agenda.webp",
+    badge: "Foto ilustrativa (demo)",
+    note: "Imagem ilustrativa de demonstração com nome fictício na capa ('Isabella Rose'). Na sua encomenda gravamos o nome escolhido por você.",
+  },
+  "agenda-permanente-floral": {
+    demoSrc: "/img/p-agenda.webp",
+    badge: "Foto ilustrativa (demo)",
+    note: "Imagem ilustrativa compartilhada com capa fictícia ('Isabella Rose'). Aguardando foto real do modelo pronta entrega sem nome.",
+  },
+  "planner-anual-personalizado": {
+    demoSrc: "/img/p-planner.webp",
+    badge: "Foto ilustrativa (demo)",
+    note: "Imagem ilustrativa de demonstração com texto em inglês e nome fictício ('2024 ANNUAL PLANNER / ELEANOR'). Aguardando foto real da cliente.",
+  },
+  "planner-semanal-de-mesa": {
+    demoSrc: "/img/p-planner.webp",
+    badge: "Foto ilustrativa (demo)",
+    note: "Imagem ilustrativa compartilhada (exibe planner encadernado em vez de bloco semanal de mesa). Aguardando foto real do produto.",
+  },
+  "livro-do-bebe-e-maternidade": {
+    demoSrc: "/img/p-maternidade.webp",
+    badge: "Foto ilustrativa (demo)",
+    note: "Imagem ilustrativa de demonstração com texto em inglês e nome fictício ('Aurora Lily / BABY JOURNAL'). Aguardando foto real em português.",
+  },
+  "caderneta-de-saude-do-bebe": {
+    demoSrc: "/img/p-maternidade.webp",
+    badge: "Foto ilustrativa (demo)",
+    note: "Imagem ilustrativa da linha maternidade (exibe livro do bebê em vez da caderneta de saúde). Aguardando foto real da caderneta.",
+  },
+};
+
+export function demoImageNotice(product) {
+  if (!product) return null;
+  const entry = DEMO_IMAGE_MAP[product.slug];
+  if (!entry) return null;
+  if (String(product.image || "").trim() !== entry.demoSrc) return null;
+  return entry;
+}
 
 export function modeTag(product) {
   return product.mode === "pronta"
@@ -14,9 +75,11 @@ export function availability(product) {
   const cfg = store.settings();
   if (product.mode === "pronta") {
     if (product.stock <= 0) return "Esgotado";
-    return product.stock <= 3 ? `Últimas ${product.stock} unidades` : `Envio em até ${cfg.readyShipDays} dias úteis`;
+    return product.stock <= 3
+      ? `Últimas ${product.stock} ${product.stock === 1 ? "unidade" : "unidades"}`
+      : `Envio em até ${businessDaysLabel(cfg.readyShipDays)}`;
   }
-  return `Produção em ${product.leadDays} dias úteis`;
+  return `Produção em ${businessDaysLabel(product.leadDays)}`;
 }
 
 // Selos: Promoção e Últimas unidades são automáticos; Novidade e Mais vendido vêm do painel
@@ -54,11 +117,12 @@ export function priceBlock(product, { amount = product.price, prefix = null, att
 
 const hasVariants = (p) => (p.options || []).some((o) => o.type === "select" && o.choices.some((c) => c.delta > 0));
 
-export function productCard(product, { headingLevel = "h3" } = {}) {
+export function productCard(product, { headingLevel = "h3", eager = false } = {}) {
   const line = store.lineBySlug(product.line);
   const url = `/produto.html?p=${encodeURIComponent(product.slug)}`;
   const needsForm = product.options.length > 0;
   const soldOut = product.mode === "pronta" && product.stock <= 0;
+  const demoNotice = demoImageNotice(product);
 
   let action;
   if (soldOut) action = h("span", { class: "tag" }, "Esgotado");
@@ -78,11 +142,27 @@ export function productCard(product, { headingLevel = "h3" } = {}) {
     }, icon("plus"), "Adicionar");
   }
 
+  const cardImg = h("img", {
+    src: product.image,
+    alt: demoNotice ? `${product.name} — imagem ilustrativa de demonstração` : product.name,
+    width: 600,
+    height: 600,
+    loading: eager ? "eager" : "lazy",
+    decoding: "async",
+  });
+  cardImg.addEventListener("error", () => {
+    if (!cardImg.dataset.fallbackUsed) {
+      cardImg.dataset.fallbackUsed = "1";
+      cardImg.src = "/img/p-caderno.webp";
+    }
+  });
+
   return h("article", { class: "bezel product-card", "data-tilt": "" },
     h("div", { class: "bezel__core" },
       h("div", { class: "product-card__media" },
         productBadges(product),
-        h("img", { src: product.image, alt: product.name, width: 600, height: 600, loading: "lazy", decoding: "async" })),
+        cardImg,
+        demoNotice ? h("span", { class: "product-demo-flag", title: demoNotice.note, text: demoNotice.badge }) : null),
       h("div", { class: "product-card__body" },
         h("div", { class: "product-card__meta" },
           h("span", { class: "product-card__cat", text: line ? line.name : "Ateliê" }),

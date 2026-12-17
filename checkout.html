@@ -78,24 +78,24 @@
               <div class="form-grid">
                 <div class="field">
                   <label for="c-name">Nome completo *</label>
-                  <input class="input" id="c-name" type="text" required autocomplete="name" placeholder="Ex.: Ana Clara de Souza">
-                  <span class="field__error" id="err-c-name"></span>
+                  <input class="input" id="c-name" type="text" required aria-describedby="err-c-name" autocomplete="name" placeholder="Ex.: Ana Clara de Souza">
+                  <span class="field__error" id="err-c-name" aria-live="polite"></span>
                 </div>
                 <div class="field">
                   <label for="c-cpf">CPF (opcional na demonstração)</label>
-                  <input class="input" id="c-cpf" type="text" inputmode="numeric" maxlength="14" placeholder="000.000.000-00 (opcional na demo)" autocomplete="off">
+                  <input class="input" id="c-cpf" type="text" inputmode="numeric" maxlength="14" aria-describedby="err-c-cpf" placeholder="000.000.000-00 (opcional na demo)" autocomplete="off">
                   <span class="field__hint">Em produção real, o meio de pagamento/nota fiscal pode exigir CPF válido.</span>
-                  <span class="field__error" id="err-c-cpf"></span>
+                  <span class="field__error" id="err-c-cpf" aria-live="polite"></span>
                 </div>
                 <div class="field">
                   <label for="c-email">E-mail *</label>
-                  <input class="input" id="c-email" type="email" required autocomplete="email" placeholder="voce@exemplo.com.br">
-                  <span class="field__error" id="err-c-email"></span>
+                  <input class="input" id="c-email" type="email" required aria-describedby="err-c-email" autocomplete="email" placeholder="voce@exemplo.com.br">
+                  <span class="field__error" id="err-c-email" aria-live="polite"></span>
                 </div>
                 <div class="field">
                   <label for="c-phone">WhatsApp com DDD *</label>
-                  <input class="input" id="c-phone" type="tel" required autocomplete="tel" placeholder="(43) 99999-0000">
-                  <span class="field__error" id="err-c-phone"></span>
+                  <input class="input" id="c-phone" type="tel" required aria-describedby="err-c-phone" autocomplete="tel" placeholder="(43) 99999-0000">
+                  <span class="field__error" id="err-c-phone" aria-live="polite"></span>
                 </div>
               </div>
             </div>
@@ -111,27 +111,27 @@
 
               <div id="address-fields" class="form-grid" style="margin-top:1.25rem" hidden>
                 <div class="field full">
-                  <p class="field__hint" id="shipping-quote-info">Informe o CEP de 8 dígitos para calcular o valor e o prazo de entrega (Cambé: Motoboy R$ 10,00 | Londrina: Motoboy R$ 20,00 | Demais cidades: estimativa de demonstração via Loggi; frete grátis acima de R$ 199,00).</p>
+                  <p class="field__hint" id="shipping-quote-info">Informe um CEP válido (8 dígitos) para calcular valor e prazo de entrega.</p>
                 </div>
                 <div class="field">
-                  <label for="c-cep">CEP *</label>
-                  <input class="input" id="c-cep" type="text" inputmode="numeric" placeholder="86000-000">
-                  <span class="field__error" id="err-c-cep"></span>
+                  <label for="c-cep">CEP<span class="req-mark" data-address-req aria-hidden="true" hidden> *</span></label>
+                  <input class="input" id="c-cep" type="text" inputmode="numeric" aria-describedby="err-c-cep" placeholder="86000-000">
+                  <span class="field__error" id="err-c-cep" aria-live="polite"></span>
                 </div>
                 <div class="field">
-                  <label for="c-city">Cidade *</label>
-                  <input class="input" id="c-city" type="text" placeholder="Ex.: Londrina">
-                  <span class="field__error" id="err-c-city"></span>
+                  <label for="c-city">Cidade<span class="req-mark" data-address-req aria-hidden="true" hidden> *</span></label>
+                  <input class="input" id="c-city" type="text" aria-describedby="err-c-city" placeholder="Ex.: Londrina">
+                  <span class="field__error" id="err-c-city" aria-live="polite"></span>
                 </div>
                 <div class="field full">
-                  <label for="c-street">Rua / Avenida *</label>
-                  <input class="input" id="c-street" type="text" placeholder="Nome da rua">
-                  <span class="field__error" id="err-c-street"></span>
+                  <label for="c-street">Rua / Avenida<span class="req-mark" data-address-req aria-hidden="true" hidden> *</span></label>
+                  <input class="input" id="c-street" type="text" aria-describedby="err-c-street" placeholder="Nome da rua">
+                  <span class="field__error" id="err-c-street" aria-live="polite"></span>
                 </div>
                 <div class="field">
-                  <label for="c-number">Número e complemento *</label>
-                  <input class="input" id="c-number" type="text" placeholder="123, Apto 40">
-                  <span class="field__error" id="err-c-number"></span>
+                  <label for="c-number">Número e complemento<span class="req-mark" data-address-req aria-hidden="true" hidden> *</span></label>
+                  <input class="input" id="c-number" type="text" aria-describedby="err-c-number" placeholder="123, Apto 40">
+                  <span class="field__error" id="err-c-number" aria-live="polite"></span>
                 </div>
                 <div class="field">
                   <label for="c-district">Bairro e UF</label>

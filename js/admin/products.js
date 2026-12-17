@@ -1,7 +1,7 @@
 // Produtos no painel: catálogo, controle de upload de fotos por produto e linha, preço "de / por", selos e vitrine.
 
 import { $, h, icon, clear, toast } from "../dom.js";
-import { money, slugify } from "../format.js";
+import { money, slugify, businessDaysLabel } from "../format.js";
 import * as store from "../store.js";
 import { IMAGE_CHOICES } from "../data/seed.js";
 import { imagePicker } from "./media-upload.js";
@@ -190,7 +190,7 @@ export function renderProducts(view, { rerender }) {
                     h("option", { value: "obrigatoria", selected: photoReq, text: "Foto obrigatória" }))
                   : null)),
             h("td", { text: money(p.price) }),
-            h("td", { text: p.mode === "pronta" ? `${p.stock} un.` : `${p.leadDays} dias úteis` }),
+            h("td", { text: p.mode === "pronta" ? `${p.stock} un.` : businessDaysLabel(p.leadDays) }),
             h("td", { text: p.active ? (Number.isInteger(p.homeOrder) || p.featured ? "Ativo + Vitrine" : "Ativo") : "Oculto" }),
             h("td", {},
               h("div", { style: "display:flex;gap:0.4rem" },

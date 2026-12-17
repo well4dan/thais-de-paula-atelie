@@ -98,12 +98,26 @@ export async function pullFromPostgres({ admin = false } = {}) {
       return;
     }
     const snap = await res.json();
-    if (Array.isArray(snap.products) && snap.products.length) write(KEYS.products, snap.products);
-    if (Array.isArray(snap.coupons) && snap.coupons.length) write(KEYS.coupons, snap.coupons);
-    if (snap.settings && Object.keys(snap.settings).length) write(KEYS.settings, snap.settings);
-    if (admin && Array.isArray(snap.orders)) write(KEYS.orders, snap.orders);
-    write(KEYS.seeded, true);
-    window.dispatchEvent(new Event("storage"));
+    let changed = false;
+    const writeIfChanged = (key, nextVal) => {
+      const nextJson = JSON.stringify(nextVal);
+      let prevJson = "";
+      try {
+        prevJson = localStorage.getItem(NS + key) || "";
+      } catch {
+        prevJson = "";
+      }
+      if (prevJson !== nextJson) {
+        write(key, nextVal);
+        changed = true;
+      }
+    };
+    if (Array.isArray(snap.products) && snap.products.length) writeIfChanged(KEYS.products, snap.products);
+    if (Array.isArray(snap.coupons) && snap.coupons.length) writeIfChanged(KEYS.coupons, snap.coupons);
+    if (snap.settings && Object.keys(snap.settings).length) writeIfChanged(KEYS.settings, snap.settings);
+    if (admin && Array.isArray(snap.orders)) writeIfChanged(KEYS.orders, snap.orders);
+    if (!read(KEYS.seeded, false)) write(KEYS.seeded, true);
+    if (changed) window.dispatchEvent(new Event("storage"));
   } catch {
     // Fallback local
   }
@@ -398,6 +412,9 @@ export function computeTotals({ items = cart(), couponCode = "", shippingMethod 
       discount = coupon.type === "percent" ? Math.round((subtotal * coupon.value) / 100) : Math.min(coupon.value, subtotal);
     }
   }
+  const netSubtotal = Math.max(0, subtotal - discount);
+  const freeShippingMin = Number(cfg.freeShippingMin ?? 19900);
+  const freeShippingMissing = freeShippingMin > 0 ? Math.max(0, freeShippingMin - netSubtotal) : 0;
   const itemsCount = rows.reduce((n, r) => n + r.item.qty, 0);
   const shippingQuote = serverShippingQuote || classifyShippingLocal({
     method: shippingMethod,
@@ -405,11 +422,11 @@ export function computeTotals({ items = cart(), couponCode = "", shippingMethod 
     city: shippingDestination?.city || "",
     uf: shippingDestination?.uf || "",
     itemsCount,
-    subtotal,
+    subtotal: netSubtotal,
   }, cfg);
   const shipping = shippingQuote.priceCents;
   const maxLead = rows.reduce((m, r) => Math.max(m, r.product.mode === "demanda" ? r.product.leadDays : cfg.readyShipDays), 0);
-  return { rows, subtotal, discount, coupon, couponError, shipping, shippingQuote, total: subtotal - discount + shipping, errors, maxLead };
+  return { rows, subtotal, discount, netSubtotal, coupon, couponError, shipping, shippingQuote, freeShippingMin, freeShippingMissing, total: netSubtotal + shipping, errors, maxLead };
 }
 
 export async function quoteShippingOnServer({ method = "retirada", cep = "", city = "", uf = "", itemsCount = 1, subtotal = 0 }) {
@@ -536,12 +553,49 @@ export async function createOrder({ customer, shipping, payment, couponCode, ide
     }
   }
 
+  const localOrderRecord = order.demoLocal
+    ? order
+    : {
+        id: order.id,
+        createdAt: order.createdAt,
+        status: order.status,
+        coupon: order.coupon || null,
+        items: (order.items || []).map((it) => ({
+          productId: it.productId,
+          name: it.name,
+          image: it.image,
+          mode: it.mode,
+          qty: it.qty,
+          unit: it.unit,
+          selections: it.selections || {},
+          photo: it.photo ? "anexada" : null,
+        })),
+        totals: order.totals,
+        leadDays: order.leadDays,
+        history: order.history || [],
+        shipping: {
+          method: order.shipping?.method || "retirada",
+          carrier: order.shipping?.carrier || "retirada",
+          serviceLabel: order.shipping?.serviceLabel || null,
+          estimatedDays: Number(order.shipping?.estimatedDays || 0),
+          trackingCode: order.shipping?.trackingCode || null,
+          trackingUrl: order.shipping?.trackingUrl || null,
+        },
+        payment: {
+          method: order.payment?.method || "pix",
+          status: order.payment?.status || "pendente",
+          provider: order.payment?.provider || "sandbox_sim",
+          ...(idempotencyKey ? { idempotencyKey } : {}),
+        },
+        customer: { email: order.customer?.email || customer?.email || "" },
+      };
+
   if (!list.some((o) => o.id === order.id)) {
-    list.push(order);
+    list.push(localOrderRecord);
     try {
       write(KEYS.orders, list);
     } catch {
-      order.items.forEach((i) => { i.photo = i.photo ? "removida" : null; });
+      localOrderRecord.items.forEach((i) => { i.photo = i.photo ? "removida" : null; });
       write(KEYS.orders, list);
     }
     order.items.forEach((i) => adjustStock(i.productId, -i.qty));

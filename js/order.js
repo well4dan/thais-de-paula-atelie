@@ -1,10 +1,10 @@
-// Acompanhamento público de pedido: nunca exibe pedido de exemplo sem autenticação.
+// Acompanhamento público de pedido: nunca exibe pedido de exemplo ou dados pessoais sem validação.
 // Exige código do pedido + e-mail da compra (exceto confirmação imediata do próprio checkout em sessionStorage).
 
-import { $, h, icon, clear, toast, params } from "./dom.js";
-import { money, dateTime, waLink, isEmail } from "./format.js";
+import { $, h, icon, clear, params } from "./dom.js";
+import { money, dateTime, waLink, isEmail, businessDaysLabel } from "./format.js";
 import * as store from "./store.js";
-import { renderFakeQrSvg, renderBarcode } from "./payment-sim.js";
+import { renderFakeQrSvg, renderBarcode, copyCodeWithFeedback } from "./payment-sim.js";
 
 const STEPS = [
   { key: "aguardando", label: "Pedido recebido" },
@@ -14,7 +14,65 @@ const STEPS = [
   { key: "enviado", label: "Enviado ou retirado" },
 ];
 
-let lookupState = { code: "", email: "", error: "" };
+const JUST_ORDERED_TTL_MS = 15 * 60 * 1000;
+
+let lookupState = { code: "", email: "", error: "", prefilledNotice: false };
+
+function sanitizePublicOrder(order) {
+  if (!order || typeof order !== "object") return null;
+  const items = Array.isArray(order.items)
+    ? order.items.map((it) => ({
+        productId: it?.productId || null,
+        name: it?.name || "Produto do pedido",
+        image: it?.image || "",
+        qty: Number(it?.qty || 1),
+        unit: Number(it?.unit || 0),
+        selections: it?.selections && typeof it.selections === "object" ? { ...it.selections } : {},
+        hasPhoto: Boolean(it?.hasPhoto || (it?.photo && !String(it.photo).startsWith("removida"))),
+        photo: it?.photo && !String(it.photo).startsWith("removida") ? it.photo : null,
+      }))
+    : [];
+
+  return {
+    id: order.id,
+    status: order.status,
+    leadDays: Number(order.leadDays || 0),
+    createdAt: order.createdAt,
+    history: Array.isArray(order.history)
+      ? order.history.map((entry) => ({
+          at: entry?.at,
+          status: entry?.status,
+          note: entry?.note || "",
+        }))
+      : [],
+    items,
+    totals: order.totals
+      ? {
+          subtotal: Number(order.totals.subtotal || 0),
+          discount: Number(order.totals.discount || 0),
+          shipping: Number(order.totals.shipping || 0),
+          total: Number(order.totals.total || 0),
+        }
+      : null,
+    shipping: {
+      method: order.shipping?.method || "retirada",
+      carrier: order.shipping?.carrier || "retirada",
+      serviceLabel: order.shipping?.serviceLabel || null,
+      estimatedDays: Number(order.shipping?.estimatedDays || 0),
+      trackingCode: order.shipping?.trackingCode || null,
+      trackingUrl: order.shipping?.trackingUrl || null,
+    },
+    payment: {
+      method: order.payment?.method || "pix",
+      status: order.payment?.status || "pendente",
+      provider: order.payment?.provider || "sandbox_sim",
+      checkoutUrl: order.payment?.checkoutUrl || null,
+      pixQrPayload: order.payment?.pixQrPayload || null,
+      pixQrImage: order.payment?.pixQrImage || null,
+      boletoLine: order.payment?.boletoLine || null,
+    },
+  };
+}
 
 function resolveItemThumb(it) {
   if (it?.photo && it.photo !== "removida" && !String(it.photo).startsWith("removida")) {
@@ -78,35 +136,61 @@ function buildPaymentActionBox(order) {
     const qrEl = pay.pixQrImage
       ? h("img", { src: pay.pixQrImage, alt: "QR Code PIX do pedido", width: 156, height: 156, style: "border-radius:10px;background:#fff;padding:0.35rem" })
       : renderFakeQrSvg();
+    const pixStatus = h("span", { class: "field__hint", role: "status", "aria-live": "polite" });
+    const pixFallbackInput = h("input", { class: "input", type: "text", readonly: true, value: pay.pixQrPayload, "aria-label": "Código PIX para cópia manual" });
+    const pixFallbackWrap = h("div", { hidden: true, style: "display:grid;gap:0.25rem" },
+      h("span", { class: "field__hint", text: "Selecione e copie o código acima ou abaixo (Ctrl+C):" }),
+      pixFallbackInput);
+    const pixCopyBtn = h("button", {
+      class: "btn btn--sm btn--plain",
+      type: "button",
+      onclick: () => copyCodeWithFeedback({
+        code: pay.pixQrPayload,
+        button: pixCopyBtn,
+        statusEl: pixStatus,
+        fallbackWrap: pixFallbackWrap,
+        fallbackInput: pixFallbackInput,
+        defaultLabel: "Copiar código PIX (Copia e Cola)",
+        copiedLabel: "Código copiado!",
+        toastSuccess: "Código PIX Copia e Cola copiado!",
+      }),
+    }, icon("copy"), h("span", { "data-copy-label": "true", text: "Copiar código PIX (Copia e Cola)" }));
     children.push(
       h("div", { style: "display:flex;flex-wrap:wrap;gap:1rem;align-items:center;margin-top:0.5rem" },
         qrEl,
         h("div", { style: "flex:1;min-width:200px;display:grid;gap:0.5rem" },
           h("code", { style: "font-size:0.75rem;word-break:break-all;background:var(--paper);padding:0.5rem;border-radius:8px;border:1px solid var(--line)", text: pay.pixQrPayload }),
-          h("button", {
-            class: "btn btn--sm btn--plain",
-            type: "button",
-            onclick: () => {
-              navigator.clipboard?.writeText(pay.pixQrPayload);
-              toast("Código PIX Copia e Cola copiado!");
-            },
-          }, icon("copy"), "Copiar código PIX (Copia e Cola)")))
+          h("div", { style: "display:flex;gap:0.6rem;flex-wrap:wrap;align-items:center" }, pixCopyBtn, pixStatus),
+          pixFallbackWrap))
     );
   }
 
   if (pay.method === "boleto" && pay.boletoLine) {
+    const boletoStatus = h("span", { class: "field__hint", role: "status", "aria-live": "polite" });
+    const boletoFallbackInput = h("input", { class: "input", type: "text", readonly: true, value: pay.boletoLine, "aria-label": "Linha digitável do boleto para cópia manual" });
+    const boletoFallbackWrap = h("div", { hidden: true, style: "display:grid;gap:0.25rem" },
+      h("span", { class: "field__hint", text: "Selecione e copie a linha digitável (Ctrl+C):" }),
+      boletoFallbackInput);
+    const boletoCopyBtn = h("button", {
+      class: "btn btn--sm btn--ghost",
+      type: "button",
+      onclick: () => copyCodeWithFeedback({
+        code: pay.boletoLine,
+        button: boletoCopyBtn,
+        statusEl: boletoStatus,
+        fallbackWrap: boletoFallbackWrap,
+        fallbackInput: boletoFallbackInput,
+        defaultLabel: "Copiar linha digitável",
+        copiedLabel: "Linha copiada!",
+        toastSuccess: "Linha digitável do boleto copiada!",
+      }),
+    }, icon("copy"), h("span", { "data-copy-label": "true", text: "Copiar linha digitável" }));
     children.push(
       h("div", { style: "display:grid;gap:0.5rem;margin-top:0.5rem" },
         renderBarcode(),
         h("code", { style: "font-size:0.78rem;word-break:break-all;background:var(--paper);padding:0.5rem;border-radius:8px;border:1px solid var(--line)", text: pay.boletoLine }),
-        h("button", {
-          class: "btn btn--sm btn--ghost",
-          type: "button",
-          onclick: () => {
-            navigator.clipboard?.writeText(pay.boletoLine);
-            toast("Linha digitável do boleto copiada!");
-          },
-        }, icon("copy"), "Copiar linha digitável"))
+        h("div", { style: "display:flex;gap:0.6rem;flex-wrap:wrap;align-items:center" }, boletoCopyBtn, boletoStatus),
+        boletoFallbackWrap)
     );
   }
 
@@ -129,12 +213,15 @@ function buildPaymentActionBox(order) {
 
 function renderLookupForm() {
   const root = clear($("#order-root"));
+  const promptText = lookupState.prefilledNotice
+    ? `Para proteger seus dados pessoais, além do código ${lookupState.code || "do pedido"}, informe o e-mail usado na compra.`
+    : "Informe o código do pedido (ex.: TP-2026-0001) e o e-mail usado na compra para visualizar o status atualizado.";
   root.append(
     h("div", { class: "bezel" },
       h("div", { class: "bezel__core checkout-step empty" },
         icon("receipt"),
         h("h1", { class: "section-title", style: "margin-inline:auto", text: "Acompanhar pedido" }),
-        h("p", { text: "Informe o código do pedido (ex.: TP-2026-0001) e o e-mail usado na compra para visualizar o status atualizado." }),
+        h("p", { text: promptText }),
         h("form", {
           id: "order-lookup-form",
           style: "display:flex;gap:0.6rem;flex-wrap:wrap;justify-content:center;margin-top:0.5rem;width:100%;max-width:640px",
@@ -174,8 +261,13 @@ function renderLookupForm() {
   );
 }
 
-// Consulta pública: exibe somente status, itens, entregas/prazos e totais (sem CPF, endereço completo ou telefone)
-function renderOrderView(order, { justCreated = false } = {}) {
+// Consulta pública: exibe somente status, itens, entregas/prazos e totais (sem nome, e-mail, CPF, endereço completo ou telefone)
+function renderOrderView(rawOrder, { justCreated = false } = {}) {
+  const order = sanitizePublicOrder(rawOrder);
+  if (!order) {
+    renderLookupForm();
+    return;
+  }
   const root = clear($("#order-root"));
   const itemsList = h("div", {}, (order.items || []).map((it) => {
     const opts = Object.entries(it.selections || {}).filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`).join(" | ");
@@ -184,12 +276,12 @@ function renderOrderView(order, { justCreated = false } = {}) {
       h("div", {},
         h("p", { class: "cart-item__name", text: `${it.qty}x ${it.name}` }),
         opts ? h("p", { class: "cart-item__opts", text: opts }) : null,
-        it.photo && it.photo !== "removida" ? h("p", { class: "cart-item__opts", text: "Foto personalizada anexada" }) : null,
+        it.hasPhoto ? h("p", { class: "cart-item__opts", text: "Foto personalizada anexada" }) : null,
         it.unit ? h("p", { class: "price", style: "margin-top:0.25rem;font-size:var(--t-md)", text: money(Number(it.unit) * Number(it.qty || 1)) }) : null));
   }));
 
-  const history = Array.isArray(order.history) ? order.history : [];
-  const last = history[history.length - 1];
+  const orderHistory = Array.isArray(order.history) ? order.history : [];
+  const last = orderHistory[orderHistory.length - 1];
   const cfg = store.settings();
   const waMsg = `Olá, Thaís! Sobre meu pedido ${order.id} no site.`;
   const payBox = buildPaymentActionBox(order);
@@ -203,7 +295,7 @@ function renderOrderView(order, { justCreated = false } = {}) {
         h("div", { class: "drawer__row drawer__row--total" }, h("span", { text: "Total" }), h("span", { text: money(order.totals.total) })),
         order.payment?.method ? h("p", { class: "field__hint", style: "margin-top:0.4rem", text: `Forma de pagamento: ${String(order.payment.method).toUpperCase()} (${order.payment.status || "pendente"})` }) : null,
         order.shipping?.serviceLabel
-          ? h("p", { class: "field__hint", text: `Entrega: ${order.shipping.serviceLabel}${order.shipping.estimatedDays ? ` (estimativa: ${order.shipping.estimatedDays} dia${order.shipping.estimatedDays > 1 ? "s" : ""} úteis após preparo)` : ""}` })
+          ? h("p", { class: "field__hint", text: `Entrega: ${order.shipping.serviceLabel}${order.shipping.estimatedDays ? ` (estimativa: ${businessDaysLabel(order.shipping.estimatedDays)} após preparo)` : ""}` })
           : h("p", { class: "field__hint", text: order.shipping?.method === "envio" ? "Entrega no endereço informado" : "Retirada combinada pelo WhatsApp" }),
         order.shipping?.trackingCode
           ? h("div", { style: "margin-top:0.35rem;display:flex;flex-wrap:wrap;gap:0.5rem;align-items:center" },
@@ -239,8 +331,8 @@ function renderOrderView(order, { justCreated = false } = {}) {
               class: "btn btn--sm btn--ghost",
               type: "button",
               onclick: () => {
-                lookupState = { code: "", email: "", error: "" };
-                history.replaceState(null, "", "/pedido.html");
+                lookupState = { code: "", email: "", error: "", prefilledNotice: false };
+                window.history.replaceState(null, "", "/pedido.html");
                 renderLookupForm();
               },
             }, "Consultar outro pedido"),
@@ -257,7 +349,7 @@ function renderOrderView(order, { justCreated = false } = {}) {
 }
 
 async function lookupOrder(code, email) {
-  lookupState = { code, email, error: "" };
+  lookupState = { code, email, error: "", prefilledNotice: false };
   if (!code || !email || !isEmail(email)) {
     lookupState.error = "Informe o código do pedido e um e-mail válido usado na compra.";
     renderLookupForm();
@@ -284,7 +376,7 @@ async function lookupOrder(code, email) {
       return;
     }
     const isStaticOrNoDb =
-      res.status === 404 && !data.code ||
+      (res.status === 404 && !data.code) ||
       res.status === 405 ||
       res.status === 501 ||
       (res.status === 503 && data?.code === "DATABASE_NOT_CONFIGURED");
@@ -312,28 +404,30 @@ function bootOrderPage() {
   const id = String(q.get("id") || "").trim().toUpperCase();
   const confirmed = q.get("confirmado") === "1";
 
-  if (id && confirmed) {
+  // Confirmação imediata permitida apenas pela mesma sessão que acabou de finalizar o checkout.
+  // URL sozinha (?id=CODIGO) nunca libera dados do pedido sem validação de e-mail.
+  if (confirmed) {
     try {
-      const raw = sessionStorage.getItem(`tp:just-ordered:${id}`);
+      const raw = sessionStorage.getItem("tp:just-ordered");
       if (raw) {
-        const recentOrder = JSON.parse(raw);
-        if (recentOrder && String(recentOrder.id || "").toUpperCase() === id) {
-          renderOrderView(recentOrder, { justCreated: true });
+        const receipt = JSON.parse(raw);
+        const receiptId = String(receipt?.id || receipt?.order?.id || "").toUpperCase();
+        const ageMs = Date.now() - Number(receipt?.at || 0);
+        const matchesId = !id || receiptId === id;
+        if (receipt?.order && matchesId && ageMs >= 0 && ageMs <= JUST_ORDERED_TTL_MS) {
+          window.history.replaceState(null, "", "/pedido.html");
+          renderOrderView(receipt.order, { justCreated: true });
           return;
         }
       }
     } catch {
-      // Sem sessionStorage: exibe formulário seguro abaixo
-    }
-    const localRecent = store.orders().find((o) => !o.demo && String(o.id || "").toUpperCase() === id);
-    if (localRecent) {
-      renderOrderView(localRecent, { justCreated: true });
-      return;
+      // Sem recibo válido em sessionStorage: exige código + e-mail abaixo
     }
   }
 
   if (id) {
     lookupState.code = id;
+    lookupState.prefilledNotice = true;
   }
   renderLookupForm();
 }

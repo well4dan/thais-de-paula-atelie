@@ -15,8 +15,24 @@ const state = {
 function readUrl() {
   const p = params();
   if (p.get("linha")) state.linha = p.get("linha");
-  if (p.get("modo")) state.modo = p.get("modo");
+  const modo = p.get("modo");
+  state.modo = ["todos", "demanda", "pronta"].includes(modo) ? modo : "todos";
   if (p.get("q")) state.q = p.get("q");
+}
+
+function resetFilters() {
+  state.linha = "todas";
+  state.modo = "todos";
+  state.q = "";
+  state.ordem = "destaques";
+  const search = $("#shop-search");
+  if (search) search.value = "";
+  const sort = $("#shop-sort");
+  if (sort) sort.value = "destaques";
+  syncUrl();
+  renderLineChips();
+  syncModeButtons();
+  renderCatalog();
 }
 
 function syncUrl() {
@@ -75,6 +91,14 @@ function renderCatalog() {
   else if (state.ordem === "az") list.sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
   else list.sort((a, b) => Number(b.featured) - Number(a.featured));
 
+  const hasActiveFilters =
+    state.linha !== "todas" ||
+    state.modo !== "todos" ||
+    Boolean(state.q.trim()) ||
+    state.ordem !== "destaques";
+  const clearBtn = $("#clear-filters-btn");
+  if (clearBtn) clearBtn.hidden = !hasActiveFilters;
+
   if (countEl) countEl.textContent = `${list.length} ${list.length === 1 ? "produto encontrado" : "produtos encontrados"}`;
 
   clear(grid);
@@ -84,23 +108,14 @@ function renderCatalog() {
       h("h3", { text: "Nenhum produto com esses filtros" }),
       h("p", { text: "Limpe os filtros para ver todo o catálogo do ateliê." }),
       h("button", {
-        class: "btn btn--plain", type: "button",
-        onclick: () => {
-          state.linha = "todas";
-          state.modo = "todos";
-          state.q = "";
-          const search = $("#shop-search");
-          if (search) search.value = "";
-          syncUrl();
-          renderLineChips();
-          syncModeButtons();
-          renderCatalog();
-        },
+        class: "btn btn--plain",
+        type: "button",
+        onclick: resetFilters,
       }, "Limpar filtros")));
     return;
   }
 
-  const cards = list.map((p) => productCard(p, { headingLevel: "h2" }));
+  const cards = list.map((p, idx) => productCard(p, { headingLevel: "h2", eager: idx < 8 }));
   cards.forEach((c) => grid.append(c));
   revealNew(cards);
 }
@@ -108,6 +123,7 @@ function renderCatalog() {
 readUrl();
 renderLineChips();
 syncModeButtons();
+$("#clear-filters-btn")?.addEventListener("click", resetFilters);
 
 const searchInput = $("#shop-search");
 if (searchInput) {

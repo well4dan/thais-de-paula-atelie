@@ -379,6 +379,38 @@ html[data-hero-banner] .hero:not(.hero--banner) .hero__grid {
 
 .price--promo { color: var(--rose-deep); }
 
+.product-demo-flag {
+  position: absolute;
+  z-index: 1;
+  right: var(--s-2);
+  bottom: var(--s-2);
+  padding: 0.2rem 0.55rem;
+  border-radius: var(--r-pill);
+  font-size: 0.7rem;
+  font-weight: 600;
+  background: rgba(255, 248, 244, 0.94);
+  color: var(--ink-2);
+  box-shadow: 0 0 0 1px var(--line-strong), var(--sh-soft);
+  pointer-events: none;
+}
+
+.product-gallery__stage .product-demo-flag {
+  top: var(--s-3);
+  bottom: auto;
+  right: var(--s-3);
+}
+
+.demo-image-note {
+  margin-top: var(--s-3);
+  padding: 0.75rem 1rem;
+  border-radius: var(--r-input);
+  background: var(--paper);
+  border: 1px solid var(--line-strong);
+  color: var(--ink-2);
+  font-size: var(--t-xs);
+  line-height: 1.5;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .promo-strip,
   .promo-strip__item,

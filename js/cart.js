@@ -36,8 +36,21 @@ function itemRow(row) {
       toast(err.message, "error");
     }
   };
+  const img = h("img", {
+    class: "cart-item__img",
+    src: item.photo || product.image,
+    alt: item.photo ? `Foto enviada para ${product.name}` : product.name,
+    width: 76,
+    height: 76,
+  });
+  img.addEventListener("error", () => {
+    if (!img.dataset.fallbackUsed) {
+      img.dataset.fallbackUsed = "1";
+      img.src = "/img/p-caderno.webp";
+    }
+  });
   return h("div", { class: "cart-item" },
-    h("img", { class: "cart-item__img", src: item.photo || product.image, alt: "", width: 76, height: 76 }),
+    img,
     h("div", {},
       h("p", { class: "cart-item__name", text: product.name }),
       summary ? h("p", { class: "cart-item__opts", text: summary }) : null,
@@ -65,11 +78,10 @@ export function render() {
     return;
   }
   totals.rows.forEach((r) => body.append(itemRow(r)));
-  const cfg = store.settings();
-  const missing = cfg.freeShippingMin - totals.subtotal;
+  const missing = totals.freeShippingMissing;
   foot.append(
     h("div", { class: "drawer__row drawer__row--total" }, h("span", { text: "Subtotal" }), h("span", { text: money(totals.subtotal) })),
-    h("p", { class: "field__hint", text: missing > 0 ? `Faltam ${money(missing)} para frete grátis no envio.` : "Você ganhou frete grátis no envio." }),
+    h("p", { class: "field__hint", text: missing > 0 ? `Faltam ${money(missing)} para frete grátis no envio (a partir de ${money(totals.freeShippingMin)}).` : `Você ganhou frete grátis no envio (a partir de ${money(totals.freeShippingMin)}).` }),
     h("a", { class: "btn btn--block", href: "/checkout.html", onclick: () => close() }, "Finalizar pedido", h("span", { class: "btn__dot" }, icon("arrow-right"))));
 }
 

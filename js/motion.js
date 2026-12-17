@@ -24,16 +24,16 @@ function initLenis(gsap, ScrollTrigger) {
 function reveals(gsap) {
   document.querySelectorAll("[data-reveal]").forEach((el) => {
     if (el.closest("[data-reveal-group]")) return;
-    gsap.fromTo(el, { y: 16, opacity: 0.9 }, {
-      y: 0, opacity: 1, duration: 0.55, ease: "expo.out",
-      scrollTrigger: { trigger: el, start: "top 92%", once: true },
+    gsap.fromTo(el, { y: 10, opacity: 1 }, {
+      y: 0, opacity: 1, duration: 0.35, ease: "expo.out", clearProps: "transform",
+      scrollTrigger: { trigger: el, start: "top 98%", once: true },
     });
   });
   document.querySelectorAll("[data-reveal-group]").forEach((group) => {
     const items = group.querySelectorAll("[data-reveal]");
-    gsap.fromTo(items, { y: 18, opacity: 0.9 }, {
-      y: 0, opacity: 1, duration: 0.55, ease: "expo.out", stagger: 0.05,
-      scrollTrigger: { trigger: group, start: "top 90%", once: true },
+    gsap.fromTo(items, { y: 10, opacity: 1 }, {
+      y: 0, opacity: 1, duration: 0.35, ease: "expo.out", stagger: 0.025, clearProps: "transform",
+      scrollTrigger: { trigger: group, start: "top 98%", once: true },
     });
   });
 }
@@ -43,16 +43,16 @@ function hero(gsap) {
   if (!stack) return;
   const cards = stack.querySelectorAll(".polaroid");
   gsap.fromTo(cards, {
-    y: 18,
-    opacity: 0.92,
-    rotate: (i, el) => Number(el.dataset.rotate || 0) * 0.65,
+    y: 10,
+    opacity: 1,
+    rotate: (i, el) => Number(el.dataset.rotate || 0) * 0.8,
   }, {
     y: 0,
     opacity: 1,
     rotate: (i, el) => Number(el.dataset.rotate || 0),
-    duration: 0.55,
+    duration: 0.4,
     ease: "expo.out",
-    stagger: 0.06,
+    stagger: 0.03,
     delay: 0,
   });
   if (!canHover()) return;
@@ -177,5 +177,5 @@ export function initMotion() {
 export function revealNew(nodes) {
   const gsap = window.gsap;
   if (!gsap || reduceMotion()) return;
-  gsap.fromTo(nodes, { y: 12, opacity: 0.92 }, { y: 0, opacity: 1, duration: 0.45, ease: "expo.out", stagger: 0.03 });
+  gsap.fromTo(nodes, { y: 8, opacity: 1 }, { y: 0, opacity: 1, duration: 0.3, ease: "expo.out", stagger: 0.02, clearProps: "transform" });
 }

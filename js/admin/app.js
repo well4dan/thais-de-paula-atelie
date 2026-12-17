@@ -10,6 +10,7 @@ import { renderProducts } from "./products.js";
 store.init();
 
 const DEMO_SESSION_KEY = "tp:admin-demo-unlocked";
+// TODO(pre-lancamento): remover modo PIN demo e garantir ADMIN_EMAIL/ADMIN_PASSWORD_HASH na Vercel antes do lançamento oficial.
 const DEMO_PIN = "2611";
 let activeTab = "visao";
 let statusFilter = "todos";

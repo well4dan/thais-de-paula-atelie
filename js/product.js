@@ -3,7 +3,7 @@
 import { $, h, icon, clear, toast, params } from "./dom.js";
 import { money, businessDaysFromNow, date, waLink } from "./format.js";
 import * as store from "./store.js";
-import { modeTag, availability, productCard, selectionsSummary, isOnSale, productBadges } from "./ui.js";
+import { modeTag, availability, productCard, selectionsSummary, isOnSale, productBadges, demoImageNotice } from "./ui.js";
 import { open as openCart } from "./cart.js";
 
 const rawSlug = (params().get("p") || "").trim();
@@ -23,16 +23,26 @@ function markNoIndex() {
   }
 }
 
+function renderBreadcrumb(items) {
+  const nav = $("#product-breadcrumb");
+  if (!nav) return;
+  const parts = [];
+  items.forEach((item, idx) => {
+    if (idx > 0) parts.push(h("span", { "aria-hidden": "true", text: " / " }));
+    if (item.href) parts.push(h("a", { href: item.href, text: item.label }));
+    else parts.push(h("span", { "aria-current": "page", text: item.label }));
+  });
+  nav.replaceChildren(...parts);
+}
+
 function renderNotFound() {
   markNoIndex();
   document.title = "Produto não encontrado | Thaís de Paula Ateliê";
-  const crumbLine = $("#crumb-line");
-  const crumbProd = $("#crumb-prod");
-  if (crumbLine) {
-    crumbLine.textContent = "Loja";
-    crumbLine.href = "/loja.html";
-  }
-  if (crumbProd) crumbProd.textContent = "Produto não encontrado";
+  renderBreadcrumb([
+    { label: "Início", href: "/" },
+    { label: "Loja", href: "/loja.html" },
+    { label: "Produto não encontrado" },
+  ]);
   const relSection = $("#related-section");
   if (relSection) relSection.hidden = true;
 
@@ -299,9 +309,13 @@ function renderProduct() {
   const estDays = product.mode === "demanda" ? product.leadDays : cfg.readyShipDays;
   const estDate = date(businessDaysFromNow(estDays).toISOString());
 
-  $("#crumb-line").textContent = line ? line.name : "Loja";
-  $("#crumb-line").href = line ? `/loja.html?linha=${line.slug}` : "/loja.html";
-  $("#crumb-prod").textContent = product.name;
+  const crumbs = [
+    { label: "Início", href: "/" },
+    { label: "Loja", href: "/loja.html" },
+  ];
+  if (line) crumbs.push({ label: line.name, href: `/loja.html?linha=${encodeURIComponent(line.slug)}` });
+  crumbs.push({ label: product.name });
+  renderBreadcrumb(crumbs);
 
   const qtyOut = h("output", { "aria-live": "polite", text: "1" });
   const setQty = (n) => {
@@ -359,12 +373,30 @@ function renderProduct() {
       target: "_blank", rel: "noopener noreferrer",
     }, "Tirar dúvida desta peça no WhatsApp"));
 
+  const demoNotice = demoImageNotice(product);
+  const mainImg = h("img", {
+    id: "prod-main-img",
+    src: product.image,
+    alt: demoNotice ? `${product.name} — imagem ilustrativa de demonstração` : product.name,
+    width: 800,
+    height: 800,
+  });
+  mainImg.addEventListener("error", () => {
+    if (!mainImg.dataset.fallbackUsed) {
+      mainImg.dataset.fallbackUsed = "1";
+      mainImg.src = "/img/p-caderno.webp";
+    }
+  });
+
   root.append(
-    h("div", { class: "bezel product-gallery" },
-      h("div", { class: "bezel__core product-gallery__stage" },
-        productBadges(product),
-        h("img", { id: "prod-main-img", src: product.image, alt: product.name, width: 800, height: 800 }),
-        h("div", { class: "product-preview-badge", id: "prod-preview-badge", hidden: true }))),
+    h("div", { class: "product-gallery" },
+      h("div", { class: "bezel" },
+        h("div", { class: "bezel__core product-gallery__stage" },
+          productBadges(product),
+          demoNotice ? h("span", { class: "product-demo-flag", title: demoNotice.note, text: demoNotice.badge }) : null,
+          mainImg,
+          h("div", { class: "product-preview-badge", id: "prod-preview-badge", hidden: true }))),
+      demoNotice ? h("p", { class: "demo-image-note", role: "note", text: demoNotice.note }) : null),
     h("div", {},
       h("div", { style: "display:flex;align-items:center;gap:0.6rem;flex-wrap:wrap" },
         modeTag(product),

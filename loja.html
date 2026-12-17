@@ -90,15 +90,15 @@
     </nav>
   </header>
 
-  <main id="conteudo" class="section" style="padding-top:2.5rem">
+  <main id="conteudo" class="section page-main">
     <div class="container">
-      <nav aria-label="Você está em" style="font-size:var(--t-xs);color:var(--ink-2);margin-bottom:0.75rem">
-        <a href="/">Início</a> / <span>Loja</span>
+      <nav class="breadcrumb" aria-label="Você está em">
+        <a href="/">Início</a> <span aria-hidden="true">/</span> <span>Loja</span>
       </nav>
 
       <h1 class="section-title">Nossa vitrine</h1>
       <p class="section-lead">Filtre por linha ou escolha entre peças a pronta entrega e criações personalizadas sob demanda.</p>
-      <p class="field__hint" style="margin-top:0.5rem"><strong>Frete grátis para envio</strong> em compras a partir de <strong>R$ 199,00</strong> (ou retirada gratuita combinada pelo WhatsApp).</p>
+      <p class="field__hint" style="margin-top:0.5rem"><strong>Frete grátis para envio</strong> em compras a partir de <strong data-free-shipping-min>R$ 199,00</strong> já considerando descontos (ou retirada gratuita combinada pelo WhatsApp).</p>
 
       <div class="shop-controls" role="region" aria-label="Filtros do catálogo">
         <div class="shop-controls__top">
@@ -133,7 +133,10 @@
         </div>
       </div>
 
-      <p id="catalog-count" class="muted" style="margin-top:1.5rem;font-size:var(--t-sm)" aria-live="polite"></p>
+      <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0.75rem;margin-top:1.5rem">
+        <p id="catalog-count" class="muted" style="font-size:var(--t-sm)" aria-live="polite"></p>
+        <button class="btn btn--sm btn--ghost" id="clear-filters-btn" type="button" hidden>Limpar filtros</button>
+      </div>
       <div class="products-grid" id="catalog-grid"></div>
     </div>
   </main>
@@ -157,30 +160,19 @@
           </div>
         </div>
         <div>
-          <h2>Linhas</h2>
-          <ul>
-            <li><a href="/loja.html?linha=cadernos">Cadernos personalizados</a></li>
-            <li><a href="/loja.html?linha=agendas">Agendas</a></li>
-            <li><a href="/loja.html?linha=planners">Planners</a></li>
-            <li><a href="/loja.html?linha=calendarios">Calendários</a></li>
-            <li><a href="/loja.html?linha=maternidade">Livros de maternidade</a></li>
-            <li><a href="/loja.html?linha=blocos">Blocos de anotações</a></li>
-            <li><a href="/loja.html?linha=lapis">Personalização de lápis</a></li>
-            <li><a href="/loja.html?linha=polaroide">Fotos polaroide</a></li>
-            <li><a href="/loja.html?linha=quadros">Quadros em MDF</a></li>
-            <li><a href="/loja.html?linha=adesivos">Adesivos personalizados</a></li>
-            <li><a href="/loja.html?linha=etiquetas">Etiquetas escolares</a></li>
-            <li><a href="/loja.html?linha=imas">Ímãs de geladeira</a></li>
-          </ul>
-        </div>
-        <div>
           <h2>Navegação</h2>
           <ul>
             <li><a href="/">Início</a></li>
+            <li><a href="/loja.html">Catálogo completo</a></li>
             <li><a href="/loja.html?modo=pronta">Pronta entrega</a></li>
             <li><a href="/loja.html?modo=demanda">Sob demanda</a></li>
             <li><a href="/conta.html">Entrar / Criar conta</a></li>
             <li><a href="/pedido.html">Acompanhar pedido</a></li>
+          </ul>
+        </div>
+        <div>
+          <h2>Privacidade e Regras</h2>
+          <ul>
             <li><a href="/termos-de-uso.html">Termos de uso</a></li>
             <li><a href="/termo-lgpd.html">Termo LGPD</a></li>
             <li><a href="/politica-de-privacidade.html">Política de privacidade</a></li>

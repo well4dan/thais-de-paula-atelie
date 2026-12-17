@@ -20,7 +20,7 @@ function renderFeatured() {
   const grid = $("#featured-grid");
   if (!grid) return;
   clear(grid);
-  showcaseProducts().forEach((p) => grid.append(productCard(p)));
+  showcaseProducts().forEach((p, idx) => grid.append(productCard(p, { eager: idx < 8 })));
   const allLink = $("[data-all-products]");
   if (allLink) allLink.textContent = `Ver todos os ${store.products().length} produtos`;
 }

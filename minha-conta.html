@@ -40,6 +40,13 @@
 <body>
   <a class="skip-link" href="#conteudo">Pular para o conteúdo</a>
 
+  <div class="demo-bar" role="region" aria-label="Aviso de demonstração">
+    <span>Prévia de demonstração: os pedidos e pagamentos são simulados e os preços são ilustrativos.</span>
+    <button class="demo-bar__close" type="button" aria-label="Fechar aviso">
+      <svg class="icon" aria-hidden="true"><use href="/img/icons.svg#i-x"></use></svg>
+    </button>
+  </div>
+
   <header class="site-header">
     <div class="site-header__bar">
       <a class="brand" href="/" aria-label="Thaís de Paula Ateliê, página inicial">
@@ -63,10 +70,6 @@
           <svg class="icon" aria-hidden="true"><use href="/img/icons.svg#i-bag"></use></svg>
           <span class="cart-count" data-cart-count data-empty="true">0</span>
         </button>
-        <button class="btn btn--sm btn--ghost" id="btn-logout-account" type="button">
-          <svg class="icon" aria-hidden="true"><use href="/img/icons.svg#i-logout"></use></svg>
-          <span>Sair</span>
-        </button>
         <button class="icon-btn menu-toggle" type="button" aria-expanded="false" aria-controls="menu-mobile" aria-label="Abrir menu">
           <span class="menu-toggle__lines"><span></span><span></span></span>
         </button>
@@ -82,10 +85,18 @@
     </nav>
   </header>
 
-  <main id="conteudo" class="section" style="padding-top:2.5rem">
+  <main id="conteudo" class="section page-main">
     <div class="container">
-      <h1 class="section-title" id="me-greeting">Minha conta</h1>
-      <p class="section-lead">Atualize seu endereço de entrega, acompanhe suas encomendas e gerencie sua privacidade conforme a LGPD.</p>
+      <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:1rem">
+        <div>
+          <h1 class="section-title" id="me-greeting">Minha conta</h1>
+          <p class="section-lead">Atualize seu endereço de entrega, acompanhe suas encomendas e gerencie sua privacidade conforme a LGPD.</p>
+        </div>
+        <button class="btn btn--sm btn--ghost" id="btn-logout-account" type="button">
+          <svg class="icon" aria-hidden="true"><use href="/img/icons.svg#i-logout"></use></svg>
+          <span>Sair da conta</span>
+        </button>
+      </div>
 
       <div class="account-grid" style="margin-top:2rem">
         <section class="bezel">
@@ -231,6 +242,9 @@
           <ul>
             <li><a href="/">Início</a></li>
             <li><a href="/loja.html">Catálogo completo</a></li>
+            <li><a href="/loja.html?modo=pronta">Pronta entrega</a></li>
+            <li><a href="/loja.html?modo=demanda">Sob demanda</a></li>
+            <li><a href="/conta.html">Entrar / Criar conta</a></li>
             <li><a href="/pedido.html">Acompanhar pedido</a></li>
           </ul>
         </div>
@@ -247,6 +261,7 @@
           <ul>
             <li>WhatsApp: <a href="https://wa.me/5543984221611" target="_blank" rel="noopener noreferrer">(43) 98422-1611</a></li>
             <li>Instagram: <a href="https://instagram.com/thaisdepaulatelie" target="_blank" rel="noopener noreferrer">@thaisdepaulatelie</a></li>
+            <li>Envio para todo o Brasil ou retirada combinada.</li>
           </ul>
         </div>
       </div>
