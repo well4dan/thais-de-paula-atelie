@@ -17,6 +17,7 @@ const rawDatabaseUrl =
   process.env.POSTGRES_URL ||
   process.env.POSTGRES_PRISMA_URL ||
   process.env.POSTGRES_URL_NON_POOLING ||
+  process.env.SUPABASE_DB_URL ||
   "";
 
 function normalizeDatabaseUrl(rawUrl) {
@@ -185,10 +186,6 @@ async function isSchemaAndSeedReady(client) {
       AND EXISTS (
         SELECT 1 FROM information_schema.columns
         WHERE table_schema = 'public' AND table_name = 'orders' AND column_name = 'shipping_carrier'
-      )
-      AND EXISTS (
-        SELECT 1 FROM information_schema.columns
-        WHERE table_schema = 'public' AND table_name = 'users' AND column_name = 'google_sub'
       ) AS migrations_ok
   `);
   if (!rows[0]?.migrations_ok) return false;
@@ -207,7 +204,6 @@ export function ensureDatabaseReady() {
         "006_payments_and_financial_lock.sql",
         "007_coupon_usage_lock.sql",
         "008_shipping_loggi_and_motoboy.sql",
-        "009_google_oauth.sql",
       ];
       const client = await pool.connect();
       try {

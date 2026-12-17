@@ -228,9 +228,7 @@ export async function revokeAllUserSessions(userId) {
 export async function getUserProfile(userId) {
   await ensureDatabaseReady();
   const { rows: uRows } = await pool.query(
-    `SELECT id, name, email, phone, cpf_masked, role, auth_provider, avatar_url,
-            (password_hash IS NOT NULL AND password_hash <> '') AS has_password,
-            created_at, updated_at
+    `SELECT id, name, email, phone, cpf_masked, role, created_at, updated_at
      FROM public.users WHERE id = $1 AND deleted_at IS NULL`,
     [userId]
   );
@@ -256,107 +254,12 @@ export async function getUserProfile(userId) {
     phone: u.phone || "",
     cpfMasked: u.cpf_masked || null,
     hasCpf: Boolean(u.cpf_masked),
-    hasPassword: Boolean(u.has_password),
-    authProvider: u.auth_provider || "local",
-    avatarUrl: u.avatar_url || null,
     role: u.role,
     createdAt: u.created_at,
     updatedAt: u.updated_at,
     address: aRows[0] || null,
     consents,
   };
-}
-
-export async function upsertGoogleUserInPg({
-  googleSub,
-  name,
-  email,
-  avatarUrl = null,
-  termsVersion,
-  lgpdVersion,
-  ip,
-  userAgent,
-  requestId,
-}) {
-  await ensureDatabaseReady();
-  const sub = String(googleSub || "").trim();
-  const emailLower = String(email || "").trim().toLowerCase();
-  if (!sub || !emailLower) {
-    throw new Error("Perfil Google incompleto (sub/email obrigatórios).");
-  }
-  let safeName = String(name || "").replace(/[\u0000-\u001F\u007F<>]/g, "").trim();
-  if (safeName.length < 3) safeName = "Cliente Google";
-  safeName = safeName.slice(0, 120);
-  const safeAvatar =
-    typeof avatarUrl === "string" && avatarUrl.startsWith("https://") ? avatarUrl.slice(0, 400) : null;
-  const ipHash = blindIndex(ip || "0.0.0.0");
-
-  const client = await pool.connect();
-  let targetUserId = null;
-  try {
-    await client.query("BEGIN");
-
-    const { rows: bySub } = await client.query(
-      "SELECT id FROM public.users WHERE google_sub = $1 AND deleted_at IS NULL LIMIT 1",
-      [sub]
-    );
-    if (bySub.length > 0) {
-      targetUserId = bySub[0].id;
-      await client.query(
-        "UPDATE public.users SET avatar_url = COALESCE($1, avatar_url), updated_at = NOW() WHERE id = $2",
-        [safeAvatar, targetUserId]
-      );
-      await writeAudit(client, { requestId, actorId: targetUserId, action: "LOGIN_SUCCESS_GOOGLE", details: {} });
-    } else {
-      const { rows: byEmail } = await client.query(
-        "SELECT id FROM public.users WHERE email = $1 AND deleted_at IS NULL LIMIT 1",
-        [emailLower]
-      );
-      if (byEmail.length > 0) {
-        targetUserId = byEmail[0].id;
-        await client.query(
-          "UPDATE public.users SET google_sub = $1, avatar_url = COALESCE($2, avatar_url), updated_at = NOW() WHERE id = $3",
-          [sub, safeAvatar, targetUserId]
-        );
-        await writeAudit(client, { requestId, actorId: targetUserId, action: "GOOGLE_ACCOUNT_LINKED", details: {} });
-      } else {
-        targetUserId = crypto.randomUUID();
-        await client.query(
-          `INSERT INTO public.users
-           (id, name, email, phone, cpf_hash, cpf_encrypted, cpf_masked, password_hash, google_sub, auth_provider, avatar_url, role, created_at, updated_at)
-           VALUES ($1,$2,$3,'',NULL,NULL,NULL,NULL,$4,'google',$5,'customer',NOW(),NOW())`,
-          [targetUserId, safeName, emailLower, sub, safeAvatar]
-        );
-        await client.query(
-          `INSERT INTO public.consent_logs
-           (id, user_id, terms_version, lgpd_version, accepted_terms, accepted_lgpd, ip_hash, user_agent, accepted_at)
-           VALUES ($1,$2,$3,$4,true,true,$5,$6,NOW())`,
-          [
-            crypto.randomUUID(),
-            targetUserId,
-            termsVersion,
-            lgpdVersion,
-            ipHash,
-            String(userAgent || "unknown").slice(0, 250),
-          ]
-        );
-        await writeAudit(client, {
-          requestId,
-          actorId: targetUserId,
-          action: "USER_REGISTERED_GOOGLE",
-          details: { termsVersion, lgpdVersion },
-        });
-      }
-    }
-
-    await client.query("COMMIT");
-  } catch (err) {
-    await client.query("ROLLBACK");
-    throw err;
-  } finally {
-    client.release();
-  }
-  return await getUserProfile(targetUserId);
 }
 
 export async function updateUserProfile(userId, { name, phone, cpfDigits = null, address, requestId }) {
@@ -475,23 +378,39 @@ export async function exportUserLgpdPackage(userId, requestId) {
   };
 }
 
-export async function deleteAndAnonymizeUser({ userId, password, confirmDelete = false, requestId }) {
+export async function deleteAndAnonymizeUser({ userId, password, requestId }) {
   await ensureDatabaseReady();
   const { rows } = await pool.query("SELECT * FROM public.users WHERE id = $1 AND deleted_at IS NULL", [userId]);
   const row = rows[0];
-  if (!row) return false;
-  if (row.password_hash) {
-    if (!verifyPassword(password, row.password_hash)) return false;
-  } else if (!confirmDelete) {
-    return false;
-  }
+  if (!row || !verifyPassword(password, row.password_hash)) return false;
 
   const anonTag = `deleted-${crypto.randomUUID()}`;
+  const anonEmail = `${anonTag}@anon.invalid`;
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
     await client.query("DELETE FROM public.addresses WHERE user_id = $1", [userId]);
     await client.query("DELETE FROM public.sessions WHERE user_id = $1", [userId]);
+    await client.query(
+      `UPDATE public.orders
+       SET user_id = NULL,
+           customer_json = jsonb_build_object('anonymized', true),
+           shipping_json = jsonb_build_object(
+             'method', COALESCE(shipping_json->>'method', 'retirada'),
+             'carrier', COALESCE(shipping_carrier, shipping_json->>'carrier', 'retirada'),
+             'serviceLabel', shipping_json->>'serviceLabel',
+             'estimatedDays', CASE WHEN (shipping_json->>'estimatedDays') ~ '^[0-9]+$' THEN (shipping_json->>'estimatedDays')::int ELSE 0 END
+           ),
+           updated_at = NOW()
+       WHERE user_id = $1`,
+      [userId]
+    );
+    await client.query(
+      `UPDATE public.coupon_redemptions
+       SET user_id = NULL, email_norm = $1, phone_digits = ''
+       WHERE user_id = $2`,
+      [anonEmail, userId]
+    );
     await client.query(
       `UPDATE public.users
        SET name = 'Titular Excluído (LGPD)',
@@ -501,12 +420,10 @@ export async function deleteAndAnonymizeUser({ userId, password, confirmDelete =
            cpf_encrypted = 'EXPURGADO_LGPD',
            cpf_masked = '***.***.***-**',
            password_hash = 'EXPURGADO',
-           google_sub = NULL,
-           avatar_url = NULL,
            deleted_at = NOW(),
            updated_at = NOW()
        WHERE id = $3`,
-      [`${anonTag}@anon.invalid`, anonTag, userId]
+      [anonEmail, anonTag, userId]
     );
     await writeAudit(client, { requestId, actorId: userId, action: "ACCOUNT_DELETED_LGPD", details: {} });
     await client.query("COMMIT");
@@ -676,14 +593,20 @@ export async function getUserOrdersInPg(userId) {
   return orders.map((o) => ({
     id: o.id,
     createdAt: o.created_at instanceof Date ? o.created_at.toISOString() : o.created_at,
-    customer: o.customer_json,
+    customer: { email: o.customer_json?.email || "" },
     shipping: {
-      ...(o.shipping_json || {}),
+      method: o.shipping_json?.method || "retirada",
       carrier: o.shipping_carrier || o.shipping_json?.carrier || null,
+      serviceLabel: o.shipping_json?.serviceLabel || null,
+      estimatedDays: Number(o.shipping_json?.estimatedDays || 0),
       trackingCode: o.tracking_code || o.shipping_json?.trackingCode || null,
       trackingUrl: o.tracking_url || o.shipping_json?.trackingUrl || null,
     },
-    payment: o.payment_json,
+    payment: {
+      method: o.payment_json?.method || "pix",
+      status: o.payment_json?.status || "pendente",
+      provider: o.payment_json?.provider || "sandbox_sim",
+    },
     coupon: o.coupon_code,
     items: itemsByOrder.get(o.id) || [],
     totals: o.totals_json,

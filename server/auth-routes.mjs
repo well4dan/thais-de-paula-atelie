@@ -12,7 +12,6 @@ import {
   updateUserProfile,
   exportUserLgpdPackage,
   deleteAndAnonymizeUser,
-  upsertGoogleUserInPg,
   getPublicStoreSnapshot,
   getOrderTrackingInPg,
   getUserOrdersInPg,
@@ -28,16 +27,6 @@ import { lookupCepInProviders } from "./cep.mjs";
 import { handleAdminRequest } from "./admin-routes.mjs";
 import { pingKeepAlive } from "./pg-pool.mjs";
 import { getPublicSiteContent } from "./site-content.mjs";
-import {
-  GOOGLE_OAUTH_COOKIE,
-  getGoogleAuthMode,
-  isGoogleOAuthConfigured,
-  resolveGoogleRedirectUri,
-  buildGoogleAuthRedirect,
-  clearGoogleOAuthCookie,
-  verifyGoogleOAuthState,
-  exchangeAuthCodeForProfile,
-} from "./google-oauth.mjs";
 import {
   validateRegistration,
   validateProfileUpdate,
@@ -68,13 +57,6 @@ function formatSessionCookie(token, maxAgeSec = 7 * 24 * 60 * 60) {
 function clearSessionCookie() {
   const secure = isHttpsCookie() ? "; Secure" : "";
   return `${COOKIE_NAME}=; HttpOnly; Path=/; SameSite=Lax; Max-Age=0${secure}`;
-}
-
-function sendRedirect(res, location, cookies = null) {
-  const headers = { Location: location, "Cache-Control": "no-store, private" };
-  if (cookies) headers["Set-Cookie"] = cookies;
-  res.writeHead(302, headers);
-  res.end();
 }
 
 function verifyCsrf(req, session) {
@@ -345,66 +327,6 @@ export async function handleApiRequest(req, res, url) {
       );
     }
 
-    // 2b. OAuth 2.0 com Google (Supabase Auth PKCE S256 principal / Google direto fallback)
-    if (req.method === "GET" && url.pathname === "/api/v1/auth/providers") {
-      const mode = getGoogleAuthMode();
-      return sendJson(res, 200, { google: mode !== null, mode, requestId });
-    }
-
-    if (req.method === "GET" && url.pathname === "/api/v1/auth/google") {
-      const rl = checkRateLimit(`oauth:${ip}`, 30, 15 * 60 * 1000);
-      if (!rl.allowed) {
-        return sendRedirect(res, "/conta.html?erro=google_failed");
-      }
-      if (!isGoogleOAuthConfigured()) {
-        return sendRedirect(res, "/conta.html?erro=google_not_configured");
-      }
-      const { authUrl, cookieHeader } = buildGoogleAuthRedirect({
-        req,
-        next: url.searchParams.get("next") || "/minha-conta.html",
-      });
-      return sendRedirect(res, authUrl, cookieHeader);
-    }
-
-    if (req.method === "GET" && url.pathname === "/api/v1/auth/google/callback") {
-      const clearOAuth = clearGoogleOAuthCookie();
-      if (url.searchParams.get("error")) {
-        return sendRedirect(res, "/conta.html?erro=google_cancelled", clearOAuth);
-      }
-      if (!isGoogleOAuthConfigured()) {
-        return sendRedirect(res, "/conta.html?erro=google_not_configured", clearOAuth);
-      }
-      const verified = verifyGoogleOAuthState({
-        rawCookie: cookies[GOOGLE_OAUTH_COOKIE],
-        queryState: url.searchParams.get("state") || "",
-      });
-      const code = String(url.searchParams.get("code") || "").trim();
-      if (!verified || !code) {
-        return sendRedirect(res, "/conta.html?erro=google_state", clearOAuth);
-      }
-      try {
-        const profile = await exchangeAuthCodeForProfile({
-          mode: verified.mode,
-          code,
-          codeVerifier: verified.codeVerifier,
-          redirectUri: resolveGoogleRedirectUri(req),
-        });
-        const user = await upsertGoogleUserInPg({
-          ...profile,
-          termsVersion: TERMS_VERSION,
-          lgpdVersion: LGPD_VERSION,
-          ip,
-          userAgent,
-          requestId,
-        });
-        if (rawSessionToken) await revokeSession(rawSessionToken);
-        const session = await createSession({ userId: user.id, ip, userAgent });
-        return sendRedirect(res, verified.next, [clearOAuth, formatSessionCookie(session.rawToken)]);
-      } catch {
-        return sendRedirect(res, "/conta.html?erro=google_failed", clearOAuth);
-      }
-    }
-
     // 3. POST /api/v1/auth/logout
     if (req.method === "POST" && url.pathname === "/api/v1/auth/logout") {
       const current = await getSession(rawSessionToken);
@@ -478,7 +400,6 @@ export async function handleApiRequest(req, res, url) {
       const ok = await deleteAndAnonymizeUser({
         userId: session.userId,
         password: body.password || "",
-        confirmDelete: Boolean(body.confirmDelete),
         requestId,
       });
       if (!ok) {
@@ -504,11 +425,13 @@ export async function handleApiRequest(req, res, url) {
         `[api-error] ${requestId} ${req.method} ${url.pathname} (${status}): ${err?.code || "ERR"} ${err?.message || err}\n`
       );
     }
+    const isConfigUnavailable =
+      err.code === "DATABASE_NOT_CONFIGURED" || err.code === "APP_SECRET_NOT_CONFIGURED";
     const clientMessage =
       status < 500
         ? err.message
-        : err.code === "DATABASE_NOT_CONFIGURED"
-          ? "Banco de dados não configurado neste ambiente."
+        : isConfigUnavailable
+          ? "O serviço de cadastro e conta está temporariamente indisponível. Você ainda pode comprar como visitante normalmente."
           : "Erro interno ao processar sua solicitação.";
     return sendJson(res, status, {
       code: err.code || "INTERNAL_ERROR",

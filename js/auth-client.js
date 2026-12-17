@@ -12,7 +12,7 @@ async function request(path, { method = "GET", body = undefined } = {}) {
   }
 
   const controller = typeof AbortController === "function" ? new AbortController() : null;
-  const timer = controller ? setTimeout(() => controller.abort(), 6000) : null;
+  const timer = controller ? setTimeout(() => controller.abort(), 15000) : null;
   try {
     const res = await fetch(path, {
       method,
@@ -33,6 +33,13 @@ async function request(path, { method = "GET", body = undefined } = {}) {
       throw err;
     }
     return data;
+  } catch (err) {
+    if (err?.name === "AbortError") {
+      const timeoutErr = new Error("O servidor demorou para responder. Tente novamente em instantes.");
+      timeoutErr.code = "REQUEST_TIMEOUT";
+      throw timeoutErr;
+    }
+    throw err;
   } finally {
     if (timer) clearTimeout(timer);
   }
@@ -84,12 +91,8 @@ export async function exportMyLgpdData() {
   return data.data;
 }
 
-export async function deleteMyAccount(passwordOrOpts) {
-  const payload =
-    typeof passwordOrOpts === "string"
-      ? { password: passwordOrOpts }
-      : { password: passwordOrOpts?.password || "", confirmDelete: Boolean(passwordOrOpts?.confirmDelete) };
-  const data = await request("/api/v1/me", { method: "DELETE", body: payload });
+export async function deleteMyAccount(password) {
+  const data = await request("/api/v1/me", { method: "DELETE", body: { password } });
   cachedUser = null;
   csrfTokenInMemory = "";
   return data;

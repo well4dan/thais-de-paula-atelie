@@ -253,4 +253,281 @@ test("Fluxos públicos QA: Cupom, Pedido + Idempotência, Rastreio por E-mail, S
       assert.match(html, /js\/main\.js/, `${page} deve carregar main.js`);
     }
   });
+
+  await t.test("QA-4. Ciclo completo de conta: cadastro, duplicado, senha fraca, edição, pedido logado, logout, login e exclusão LGPD", async () => {
+    clearRateLimitsForTest();
+
+    const makeCpf = (seed9) => {
+      const d = seed9.split("").map(Number);
+      let s1 = 0;
+      for (let i = 0; i < 9; i += 1) s1 += d[i] * (10 - i);
+      let d1 = (s1 * 10) % 11;
+      if (d1 === 10) d1 = 0;
+      d.push(d1);
+      let s2 = 0;
+      for (let i = 0; i < 10; i += 1) s2 += d[i] * (11 - i);
+      let d2 = (s2 * 10) % 11;
+      if (d2 === 10) d2 = 0;
+      d.push(d2);
+      return d.join("");
+    };
+
+    const ts = String(Date.now());
+    const email1 = `qa.conta.${ts}@exemplo.com.br`;
+    const email2 = `qa.conta2.${ts}@exemplo.com.br`;
+    const password = `SenhaForte!${ts.slice(-4)}`;
+    const cpf1 = makeCpf(String(Math.floor(100000000 + Math.random() * 899999999)));
+    const cpf2 = makeCpf(String(Math.floor(100000000 + Math.random() * 899999999)));
+    const phone1 = "43998887766";
+    const orderId = `TP-2026-7${ts.slice(-3)}`;
+
+    const createdUserIds = [];
+    let createdOrderId = null;
+
+    try {
+      // 1. Senha fraca e campos obrigatórios vazios recusados com 422 e details
+      const weakRes = await fetch(`${baseUrl}/api/v1/auth/register`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: "Ana",
+          email: "invalido",
+          phone: "123",
+          cpf: "11111111111",
+          password: "123",
+          address: { cep: "860", street: "", number: "", district: "", city: "", uf: "XX" },
+          acceptTerms: false,
+          acceptLgpd: false,
+        }),
+      });
+      assert.equal(weakRes.status, 422);
+      const weakBody = await weakRes.json();
+      assert.ok(weakBody.details.password);
+      assert.ok(weakBody.details.email);
+      assert.ok(weakBody.details.acceptTerms);
+      assert.ok(weakBody.details.acceptLgpd);
+
+      // 2. Cadastro válido retorna 201 com cookie HttpOnly e sem expor senha
+      const baseAddress = {
+        cep: "86010-150",
+        street: "Av Higienópolis",
+        number: "100",
+        complement: "",
+        district: "Centro",
+        city: "Londrina",
+        uf: "PR",
+      };
+      const regRes = await fetch(`${baseUrl}/api/v1/auth/register`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: "Marina Silva QA",
+          email: email1,
+          phone: phone1,
+          cpf: cpf1,
+          password,
+          address: baseAddress,
+          acceptTerms: true,
+          acceptLgpd: true,
+        }),
+      });
+      assert.equal(regRes.status, 201);
+      const regCookie = (regRes.headers.get("set-cookie") || "").split(";")[0];
+      assert.ok(regCookie.startsWith("tp_session="));
+      const regBody = await regRes.json();
+      createdUserIds.push(regBody.user.id);
+      let csrf1 = regBody.csrfToken;
+      assert.equal(JSON.stringify(regBody).includes(password), false);
+      assert.equal(regBody.user.passwordHash, undefined);
+
+      // 3. E-mail duplicado retorna 409 sem revelar dados da conta existente
+      const dupRes = await fetch(`${baseUrl}/api/v1/auth/register`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: "Outra Pessoa QA",
+          email: email1,
+          phone: "43997776655",
+          cpf: cpf2,
+          password,
+          address: baseAddress,
+          acceptTerms: true,
+          acceptLgpd: true,
+        }),
+      });
+      assert.equal(dupRes.status, 409);
+      const dupBody = await dupRes.json();
+      assert.equal(JSON.stringify(dupBody).includes("Marina Silva QA"), false);
+
+      // 4. Histórico inicial vazio
+      const emptyOrdersRes = await fetch(`${baseUrl}/api/v1/me/orders`, { headers: { Cookie: regCookie } });
+      assert.equal(emptyOrdersRes.status, 200);
+      assert.deepEqual((await emptyOrdersRes.json()).orders, []);
+
+      // 5. Edição de perfil inválida retorna 422 com details e não altera o banco
+      const badEditRes = await fetch(`${baseUrl}/api/v1/me`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", Cookie: regCookie, "X-CSRF-Token": csrf1 },
+        body: JSON.stringify({
+          name: "A",
+          phone: "12",
+          address: { ...baseAddress, cep: "000", city: "" },
+        }),
+      });
+      assert.equal(badEditRes.status, 422);
+      const badEditBody = await badEditRes.json();
+      assert.ok(badEditBody.details.name);
+      assert.ok(badEditBody.details.phone);
+      assert.ok(badEditBody.details.cep);
+
+      // 6. Edição de perfil válida persiste
+      const okEditRes = await fetch(`${baseUrl}/api/v1/me`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", Cookie: regCookie, "X-CSRF-Token": csrf1 },
+        body: JSON.stringify({
+          name: "Marina Silva Editada",
+          phone: "43991112233",
+          address: { ...baseAddress, number: "777", district: "Gleba Palhano" },
+        }),
+      });
+      assert.equal(okEditRes.status, 200);
+      const okEditBody = await okEditRes.json();
+      assert.equal(okEditBody.user.name, "Marina Silva Editada");
+      assert.equal(okEditBody.user.address.number, "777");
+
+      // 7. Pedido logado aparece no histórico com itens e total, isolado de outro usuário
+      const ordRes = await fetch(`${baseUrl}/api/v1/store/orders`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Cookie: regCookie },
+        body: JSON.stringify({
+          order: {
+            id: orderId,
+            customer: { name: "Marina Silva Editada", email: email1, phone: "(43) 99111-2233" },
+            shipping: { method: "envio", ...baseAddress, number: "777", district: "Gleba Palhano" },
+            payment: { method: "pix", status: "aprovado" },
+            items: [{ productId: "p04", qty: 1, selections: {} }],
+          },
+          idempotencyKey: `ck_qa_conta_${ts}`,
+        }),
+      });
+      assert.equal(ordRes.status, 201);
+      createdOrderId = (await ordRes.json()).order.id;
+
+      const myOrdRes = await fetch(`${baseUrl}/api/v1/me/orders`, { headers: { Cookie: regCookie } });
+      assert.equal(myOrdRes.status, 200);
+      const myOrdBody = await myOrdRes.json();
+      assert.equal(myOrdBody.orders.length, 1);
+      assert.equal(myOrdBody.orders[0].id, createdOrderId);
+      assert.equal(myOrdBody.orders[0].items.length, 1);
+      assert.equal(JSON.stringify(myOrdBody).includes("99111-2233"), false);
+      assert.equal(JSON.stringify(myOrdBody).includes("Gleba Palhano"), false);
+
+      // Segundo usuário não vê pedido do primeiro
+      const reg2Res = await fetch(`${baseUrl}/api/v1/auth/register`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: "Outro Cliente QA",
+          email: email2,
+          phone: "43996665544",
+          cpf: cpf2,
+          password,
+          address: baseAddress,
+          acceptTerms: true,
+          acceptLgpd: true,
+        }),
+      });
+      assert.equal(reg2Res.status, 201);
+      const reg2Cookie = (reg2Res.headers.get("set-cookie") || "").split(";")[0];
+      createdUserIds.push((await reg2Res.json()).user.id);
+
+      const otherOrdRes = await fetch(`${baseUrl}/api/v1/me/orders`, { headers: { Cookie: reg2Cookie } });
+      assert.equal(otherOrdRes.status, 200);
+      assert.deepEqual((await otherOrdRes.json()).orders, []);
+
+      // 8. Logout invalida sessão
+      const outRes = await fetch(`${baseUrl}/api/v1/auth/logout`, {
+        method: "POST",
+        headers: { Cookie: regCookie },
+      });
+      assert.equal(outRes.status, 200);
+      assert.equal((await fetch(`${baseUrl}/api/v1/me`, { headers: { Cookie: regCookie } })).status, 401);
+
+      // 9. Senha errada e e-mail inexistente retornam exatamente a mesma mensagem genérica
+      const wrongPassRes = await fetch(`${baseUrl}/api/v1/auth/login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: email1, password: "SenhaErrada!123" }),
+      });
+      const unknownEmailRes = await fetch(`${baseUrl}/api/v1/auth/login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: `nao.existe.${ts}@exemplo.com.br`, password: "SenhaErrada!123" }),
+      });
+      assert.equal(wrongPassRes.status, 401);
+      assert.equal(unknownEmailRes.status, 401);
+      assert.equal((await wrongPassRes.json()).message, (await unknownEmailRes.json()).message);
+
+      // 10. Novo login com senha correta mantém os dados editados
+      const loginRes = await fetch(`${baseUrl}/api/v1/auth/login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: email1, password }),
+      });
+      assert.equal(loginRes.status, 200);
+      const loginCookie = (loginRes.headers.get("set-cookie") || "").split(";")[0];
+      const loginBody = await loginRes.json();
+      csrf1 = loginBody.csrfToken;
+      assert.equal(loginBody.user.name, "Marina Silva Editada");
+      assert.equal(loginBody.user.address.number, "777");
+
+      // 11. Exclusão LGPD: senha errada recusa (403); senha correta apaga/anonimiza conta e pedidos e bloqueia novo login
+      const badDelRes = await fetch(`${baseUrl}/api/v1/me`, {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json", Cookie: loginCookie, "X-CSRF-Token": csrf1 },
+        body: JSON.stringify({ password: "SenhaErrada!123" }),
+      });
+      assert.equal(badDelRes.status, 403);
+
+      const okDelRes = await fetch(`${baseUrl}/api/v1/me`, {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json", Cookie: loginCookie, "X-CSRF-Token": csrf1 },
+        body: JSON.stringify({ password }),
+      });
+      assert.equal(okDelRes.status, 200);
+
+      assert.equal((await fetch(`${baseUrl}/api/v1/me`, { headers: { Cookie: loginCookie } })).status, 401);
+      assert.equal(
+        (
+          await fetch(`${baseUrl}/api/v1/auth/login`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ email: email1, password }),
+          })
+        ).status,
+        401
+      );
+
+      // Pedido histórico ficou anonimizado e inacessível via /track com o antigo e-mail
+      const trAfterDel = await fetch(
+        `${baseUrl}/api/v1/store/orders/${createdOrderId}/track?email=${encodeURIComponent(email1)}`
+      );
+      assert.equal(trAfterDel.status, 404);
+      const { rows: ordRows } = await pool.query(
+        "SELECT user_id, customer_json, shipping_json FROM public.orders WHERE id = $1",
+        [createdOrderId]
+      );
+      assert.equal(ordRows[0]?.user_id, null);
+      assert.equal(JSON.stringify(ordRows[0]).includes("Marina Silva"), false);
+      assert.equal(JSON.stringify(ordRows[0]).includes("Higienópolis"), false);
+    } finally {
+      if (createdOrderId) {
+        await pool.query("DELETE FROM public.orders WHERE id = $1", [createdOrderId]).catch(() => {});
+      }
+      if (createdUserIds.length) {
+        await pool.query("DELETE FROM public.users WHERE id = ANY($1::uuid[])", [createdUserIds]).catch(() => {});
+      }
+      await pool.query("UPDATE public.products SET stock = 12 WHERE id = 'p04'").catch(() => {});
+    }
+  });
 });

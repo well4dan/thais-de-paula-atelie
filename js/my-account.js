@@ -2,7 +2,7 @@
 // Edição de Nome, WhatsApp e Endereço, histórico de consentimento e Autoatendimento LGPD (Exportar / Excluir Conta).
 
 import { $, h, clear, toast } from "./dom.js";
-import { maskPhone, maskCep, maskCpf, dateTime, money, onlyDigits } from "./format.js";
+import { maskPhone, maskCpf, isValidCpf, dateTime, money, onlyDigits } from "./format.js";
 import {
   fetchCurrentUser,
   updateMyProfile,
@@ -13,6 +13,63 @@ import {
 } from "./auth-client.js";
 import * as store from "./store.js";
 import { bindCepLookup } from "./cep-client.js";
+
+const PROFILE_FIELDS = ["name", "cpf", "phone", "cep", "city", "street", "number", "district", "uf"];
+const VALID_UFS = new Set([
+  "AC", "AL", "AP", "AM", "BA", "CE", "DF", "ES", "GO", "MA", "MT", "MS", "MG",
+  "PA", "PB", "PR", "PE", "PI", "RJ", "RN", "RS", "RO", "RR", "SC", "SP", "SE", "TO",
+]);
+
+function setProfileError(field, message = "") {
+  const errEl = $(`#err-me-${field}`);
+  const inpEl = $(`#me-${field}`);
+  if (errEl) errEl.textContent = message;
+  if (inpEl) {
+    if (message) inpEl.setAttribute("aria-invalid", "true");
+    else inpEl.removeAttribute("aria-invalid");
+  }
+  return !message;
+}
+
+function validateProfileField(field) {
+  const inp = $(`#me-${field}`);
+  if (!inp) return true;
+  const val = (inp.value || "").trim();
+  switch (field) {
+    case "name":
+      return setProfileError("name", val.length < 3 || !val.includes(" ") ? "Informe seu nome e sobrenome completos." : "");
+    case "phone": {
+      const digits = onlyDigits(val);
+      return setProfileError("phone", digits.length < 10 || digits.length > 11 ? "Informe um WhatsApp/telefone válido com DDD." : "");
+    }
+    case "cpf": {
+      if (inp.disabled || !val) return setProfileError("cpf", "");
+      return setProfileError("cpf", !isValidCpf(val) ? "CPF inválido. Confira os 11 dígitos." : "");
+    }
+    case "cep":
+      return setProfileError("cep", onlyDigits(val).length !== 8 ? "Informe um CEP válido com 8 dígitos." : "");
+    case "street":
+      return setProfileError("street", val.length < 3 ? "Informe a rua ou avenida." : "");
+    case "number":
+      return setProfileError("number", val.length < 1 ? "Informe o número do endereço." : "");
+    case "district":
+      return setProfileError("district", val.length < 2 ? "Informe o bairro." : "");
+    case "city":
+      return setProfileError("city", val.length < 2 ? "Informe a cidade." : "");
+    case "uf":
+      return setProfileError("uf", !VALID_UFS.has(val.toUpperCase()) ? "Selecione uma UF válida (ex.: PR, SP)." : "");
+    default:
+      return true;
+  }
+}
+
+function validateProfileForm() {
+  let ok = true;
+  for (const field of PROFILE_FIELDS) {
+    ok = validateProfileField(field) && ok;
+  }
+  return ok;
+}
 
 function populateForm(user) {
   $("#me-name").value = user.name || "";
@@ -25,7 +82,7 @@ function populateForm(user) {
     } else {
       cpfInp.value = "";
       cpfInp.disabled = false;
-      cpfInp.placeholder = "000.000.000-00 (opcional para concluir agora)";
+      cpfInp.placeholder = "000.000.000-00 (opcional)";
     }
   }
   $("#me-phone").value = maskPhone(user.phone || "");
@@ -39,6 +96,8 @@ function populateForm(user) {
   $("#me-district").value = addr.district || "";
   $("#me-uf").value = addr.uf || "PR";
 
+  for (const field of PROFILE_FIELDS) setProfileError(field, "");
+
   const consentBox = clear($("#me-consents"));
   for (const c of user.consents || []) {
     consentBox.append(
@@ -48,29 +107,32 @@ function populateForm(user) {
   }
 }
 
-// Pedidos vinculados à conta no servidor (mesmo se o e-mail do checkout for outro)
-const accountOrderIds = new Set();
-
-function renderMyOrders(user) {
+function renderMyOrders(list, { errorMessage = "" } = {}) {
   const wrap = clear($("#me-orders"));
-  const emailLower = (user.email || "").toLowerCase();
-  const list = store.orders().filter((o) => accountOrderIds.has(o.id) || (o.customer?.email || "").toLowerCase() === emailLower);
+  if (errorMessage) {
+    wrap.append(h("p", { class: "muted", text: errorMessage }));
+    return;
+  }
 
   if (!list.length) {
     wrap.append(
-      h("p", { class: "muted", text: "Você ainda não possui pedidos vinculados a esta conta." }),
+      h("p", { class: "muted", text: "Você ainda não realizou pedidos com esta conta." }),
       h("a", { class: "btn btn--sm btn--ghost", href: "/loja.html", style: "margin-top:0.75rem" }, "Ir para a loja")
     );
     return;
   }
 
   for (const o of list) {
+    const itemsSummary = Array.isArray(o.items) && o.items.length
+      ? o.items.map((it) => `${it.qty}x ${it.name}`).join(", ")
+      : "";
     wrap.append(
       h("div", { class: "cart-item", style: "grid-template-columns:1fr auto;align-items:center" },
         h("div", {},
           h("strong", { text: `Pedido ${o.id}` }),
           h("p", { class: "cart-item__opts", text: `${dateTime(o.createdAt)} · ${store.STATUS[o.status]?.label || o.status}` }),
-          h("p", { class: "price", style: "font-size:var(--t-md);margin-top:0.2rem", text: money(o.totals.total) })),
+          itemsSummary ? h("p", { class: "cart-item__opts", text: itemsSummary }) : null,
+          h("p", { class: "price", style: "font-size:var(--t-md);margin-top:0.2rem", text: money(o.totals?.total || 0) })),
         h("a", { class: "btn btn--sm btn--ghost", href: `/pedido.html?id=${encodeURIComponent(o.id)}` }, "Acompanhar"))
     );
   }
@@ -79,27 +141,51 @@ function renderMyOrders(user) {
 async function init() {
   const user = await fetchCurrentUser({ force: true });
   if (!user) {
-    location.href = "/conta.html?next=/minha-conta.html";
+    location.replace("/conta.html?next=/minha-conta.html");
     return;
   }
 
+  const loadingEl = $("#me-loading");
+  const contentEl = $("#me-content");
+  if (loadingEl) loadingEl.hidden = true;
+  if (contentEl) contentEl.hidden = false;
+
   $("#me-greeting").textContent = `Olá, ${user.name.split(" ")[0]}!`;
   populateForm(user);
-  renderMyOrders(user);
+  clear($("#me-orders")).append(h("p", { class: "muted", text: "Carregando seus pedidos..." }));
   fetchMyOrders()
     .then((serverOrders) => {
-      serverOrders.forEach((o) => accountOrderIds.add(o.id));
-      store.mergeServerOrders(serverOrders);
-      renderMyOrders(user);
+      renderMyOrders(serverOrders);
     })
     .catch(() => {
-      // Sem servidor (demonstração estática): mantém os pedidos deste navegador
+      renderMyOrders([], { errorMessage: "Não foi possível carregar o histórico de pedidos agora." });
     });
 
-  $("#me-phone")?.addEventListener("input", (e) => { e.target.value = maskPhone(e.target.value); });
-  $("#me-cpf")?.addEventListener("input", (e) => {
-    if (!e.target.disabled) e.target.value = maskCpf(e.target.value);
+  $("#me-phone")?.addEventListener("input", (e) => {
+    e.target.value = maskPhone(e.target.value);
+    if (e.target.getAttribute("aria-invalid") === "true") validateProfileField("phone");
   });
+  $("#me-cpf")?.addEventListener("input", (e) => {
+    if (!e.target.disabled) {
+      e.target.value = maskCpf(e.target.value);
+      if (e.target.getAttribute("aria-invalid") === "true") validateProfileField("cpf");
+    }
+  });
+  $("#me-uf")?.addEventListener("input", (e) => {
+    e.target.value = e.target.value.toUpperCase().replace(/[^A-Z]/g, "").slice(0, 2);
+    if (e.target.getAttribute("aria-invalid") === "true") validateProfileField("uf");
+  });
+
+  for (const field of PROFILE_FIELDS) {
+    const inp = $(`#me-${field}`);
+    inp?.addEventListener("blur", () => validateProfileField(field));
+    if (!["phone", "cpf", "uf"].includes(field)) {
+      inp?.addEventListener("input", () => {
+        if (inp.getAttribute("aria-invalid") === "true") validateProfileField(field);
+      });
+    }
+  }
+
   bindCepLookup({
     cepSelector: "#me-cep",
     streetSelector: "#me-street",
@@ -107,10 +193,19 @@ async function init() {
     citySelector: "#me-city",
     ufSelector: "#me-uf",
     numberSelector: "#me-number",
+    onAddressFilled: () => {
+      for (const field of ["cep", "street", "district", "city", "uf"]) {
+        setProfileError(field, "");
+      }
+    },
   });
 
   $("#profile-form")?.addEventListener("submit", async (e) => {
     e.preventDefault();
+    if (!validateProfileForm()) {
+      toast("Confira os campos destacados antes de salvar.", "error");
+      return;
+    }
     const btn = $("#profile-save");
     btn.disabled = true;
     try {
@@ -131,8 +226,14 @@ async function init() {
         },
       });
       populateForm(updated);
+      $("#me-greeting").textContent = `Olá, ${updated.name.split(" ")[0]}!`;
       toast("Dados e endereço atualizados com sucesso!");
     } catch (err) {
+      if (err.details) {
+        for (const [field, msg] of Object.entries(err.details)) {
+          setProfileError(field, msg);
+        }
+      }
       toast(err.message, "error");
     } finally {
       btn.disabled = false;
@@ -140,8 +241,13 @@ async function init() {
   });
 
   $("#btn-logout-account")?.addEventListener("click", async () => {
-    await logoutAccount();
-    location.href = "/conta.html";
+    try {
+      await logoutAccount();
+      store.forgetAdminOrders();
+      location.href = "/conta.html";
+    } catch (err) {
+      toast(err?.message || "Não foi possível sair agora.", "error");
+    }
   });
 
   $("#btn-export-lgpd")?.addEventListener("click", async () => {
@@ -160,38 +266,44 @@ async function init() {
   });
 
   const delDialog = $("#delete-dialog");
-  const isGoogleNoPass = user.hasPassword === false;
-  if (isGoogleNoPass) {
-    const delHint = $("#delete-dialog .dialog__body > p");
-    const delLbl = $('label[for="del-password"]');
-    const delInp = $("#del-password");
-    if (delHint) delHint.textContent = "Esta ação revoga seu consentimento e apaga permanentemente seu cadastro, endereço e sessões ativas. Digite EXCLUIR abaixo para confirmar:";
-    if (delLbl) delLbl.textContent = "Digite EXCLUIR para confirmar *";
-    if (delInp) {
-      delInp.type = "text";
-      delInp.placeholder = "EXCLUIR";
-      delInp.autocomplete = "off";
+  const delPwdInput = $("#del-password");
+  const delErrEl = $("#del-error");
+  delPwdInput?.addEventListener("input", () => {
+    if (delErrEl) delErrEl.textContent = "";
+    delPwdInput.removeAttribute("aria-invalid");
+  });
+  $("#btn-open-delete")?.addEventListener("click", () => {
+    if (delErrEl) delErrEl.textContent = "";
+    if (delPwdInput) {
+      delPwdInput.value = "";
+      delPwdInput.removeAttribute("aria-invalid");
     }
-  }
-  $("#btn-open-delete")?.addEventListener("click", () => delDialog?.showModal());
+    delDialog?.showModal();
+  });
   $("#btn-cancel-delete")?.addEventListener("click", () => delDialog?.close());
 
   $("#delete-form")?.addEventListener("submit", async (e) => {
     e.preventDefault();
-    const val = ($("#del-password").value || "").trim();
-    if (!val) return;
-    if (isGoogleNoPass && val.toUpperCase() !== "EXCLUIR") {
-      $("#del-error").textContent = "Digite exatamente EXCLUIR para confirmar.";
+    const val = delPwdInput?.value || "";
+    if (!val.trim()) {
+      if (delErrEl) delErrEl.textContent = "Digite sua senha atual para confirmar a exclusão.";
+      delPwdInput?.setAttribute("aria-invalid", "true");
       return;
     }
+    const confirmBtn = $("#btn-confirm-delete");
+    if (confirmBtn) confirmBtn.disabled = true;
     try {
-      await deleteMyAccount(isGoogleNoPass ? { confirmDelete: true } : val);
+      await deleteMyAccount(val);
+      store.forgetAdminOrders();
       delDialog?.close();
       toast("Sua conta e seus dados pessoais foram excluídos.");
-      setTimeout(() => { location.href = "/"; }, 900);
+      setTimeout(() => { location.href = "/conta.html"; }, 900);
     } catch (err) {
-      $("#del-error").textContent = err.message;
+      if (delErrEl) delErrEl.textContent = err.message;
+      delPwdInput?.setAttribute("aria-invalid", "true");
       toast(err.message, "error");
+    } finally {
+      if (confirmBtn) confirmBtn.disabled = false;
     }
   });
 }

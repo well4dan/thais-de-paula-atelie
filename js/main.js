@@ -71,6 +71,7 @@ function renderLoggedInAccount(slot, user) {
         logoutBtn.disabled = true;
         try {
           await logoutAccount();
+          store.forgetAdminOrders();
           closeMenu();
           renderLoggedOutAccount(slot);
           toast("Você saiu da sua conta.");

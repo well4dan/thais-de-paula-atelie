@@ -103,31 +103,17 @@
       <section class="bezel" id="panel-login" aria-label="Entrar na conta">
         <div class="bezel__core checkout-step">
           <h2>Entrar na sua conta</h2>
-          <div class="oauth-box">
-            <button class="btn-google" type="button" data-google-login>
-              <svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="true">
-                <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/>
-                <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/>
-                <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/>
-                <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/>
-              </svg>
-              <span>Continuar com Google</span>
-            </button>
-            <p class="field__hint" style="text-align:center">Ao continuar com Google, você concorda com nossos <a href="/termos-de-uso.html" target="_blank" rel="noopener noreferrer">Termos de Uso</a> e <a href="/termo-lgpd.html" target="_blank" rel="noopener noreferrer">Termo LGPD</a>.</p>
-            <p class="field__error" id="google-auth-error" role="alert" hidden></p>
-          </div>
-          <div class="auth-divider"><span>ou use seu e-mail e senha</span></div>
           <form id="login-form" class="form-grid" novalidate>
             <div class="field full">
               <label for="login-email">E-mail cadastrado *</label>
-              <input class="input" id="login-email" type="email" required autocomplete="email" placeholder="voce@exemplo.com.br">
-              <span class="field__error" id="err-login-email"></span>
+              <input class="input" id="login-email" type="email" required aria-describedby="err-login-email" autocomplete="email" placeholder="voce@exemplo.com.br">
+              <span class="field__error" id="err-login-email" aria-live="polite"></span>
             </div>
 
             <div class="field full">
               <label for="login-password">Senha *</label>
-              <input class="input" id="login-password" type="password" required autocomplete="current-password" placeholder="Digite sua senha">
-              <span class="field__error" id="err-login-password"></span>
+              <input class="input" id="login-password" type="password" required aria-describedby="err-login-password" autocomplete="current-password" placeholder="Digite sua senha">
+              <span class="field__error" id="err-login-password" aria-live="polite"></span>
             </div>
 
             <div class="full" style="margin-top:0.5rem">
@@ -144,19 +130,6 @@
       <section class="bezel" id="panel-register" aria-label="Criar nova conta" hidden>
         <div class="bezel__core checkout-step">
           <h2>Criar cadastro de cliente</h2>
-          <div class="oauth-box">
-            <button class="btn-google" type="button" data-google-login>
-              <svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="true">
-                <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/>
-                <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/>
-                <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/>
-                <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/>
-              </svg>
-              <span>Continuar com Google</span>
-            </button>
-            <p class="field__hint" style="text-align:center">Cadastro rápido com e-mail verificado do Google conforme nossos <a href="/termos-de-uso.html" target="_blank" rel="noopener noreferrer">Termos</a> e <a href="/termo-lgpd.html" target="_blank" rel="noopener noreferrer">LGPD</a>.</p>
-          </div>
-          <div class="auth-divider"><span>ou preencha seus dados</span></div>
           <p class="field__hint" style="margin-bottom:1.25rem">Seus dados pessoais são protegidos por criptografia (AES-256-GCM para CPF e hash scrypt para senha) em conformidade com a Lei Geral de Proteção de Dados (Lei nº 13.709/2018).</p>
 
           <form id="register-form" class="form-grid" novalidate>
@@ -170,53 +143,53 @@
 
             <div class="field full">
               <label for="reg-name">Nome completo *</label>
-              <input class="input" id="reg-name" type="text" required autocomplete="name" placeholder="Ex.: Mariana Alves de Souza">
-              <span class="field__error" id="err-reg-name"></span>
+              <input class="input" id="reg-name" type="text" required aria-describedby="err-reg-name" autocomplete="name" placeholder="Ex.: Mariana Alves de Souza">
+              <span class="field__error" id="err-reg-name" aria-live="polite"></span>
             </div>
 
             <div class="field">
               <label for="reg-cpf">CPF *</label>
-              <input class="input" id="reg-cpf" type="text" inputmode="numeric" required placeholder="000.000.000-00" autocomplete="off">
+              <input class="input" id="reg-cpf" type="text" inputmode="numeric" required aria-describedby="err-reg-cpf" placeholder="000.000.000-00" autocomplete="off">
               <span class="field__hint">Criptografado em repouso. Usado para nota e envio.</span>
-              <span class="field__error" id="err-reg-cpf"></span>
+              <span class="field__error" id="err-reg-cpf" aria-live="polite"></span>
             </div>
 
             <div class="field">
               <label for="reg-phone">WhatsApp com DDD *</label>
-              <input class="input" id="reg-phone" type="tel" required autocomplete="tel" placeholder="(43) 99999-0000">
-              <span class="field__error" id="err-reg-phone"></span>
+              <input class="input" id="reg-phone" type="tel" required aria-describedby="err-reg-phone" autocomplete="tel" placeholder="(43) 99999-0000">
+              <span class="field__error" id="err-reg-phone" aria-live="polite"></span>
             </div>
 
             <div class="field full">
               <label for="reg-email">E-mail *</label>
-              <input class="input" id="reg-email" type="email" required autocomplete="email" placeholder="voce@exemplo.com.br">
-              <span class="field__error" id="err-reg-email"></span>
+              <input class="input" id="reg-email" type="email" required aria-describedby="err-reg-email" autocomplete="email" placeholder="voce@exemplo.com.br">
+              <span class="field__error" id="err-reg-email" aria-live="polite"></span>
             </div>
 
             <h3 class="auth-section-title full">2. Endereço completo para entrega</h3>
 
             <div class="field">
               <label for="reg-cep">CEP *</label>
-              <input class="input" id="reg-cep" type="text" inputmode="numeric" required autocomplete="postal-code" placeholder="86000-000">
-              <span class="field__error" id="err-reg-cep"></span>
+              <input class="input" id="reg-cep" type="text" inputmode="numeric" required aria-describedby="err-reg-cep" autocomplete="postal-code" placeholder="86000-000">
+              <span class="field__error" id="err-reg-cep" aria-live="polite"></span>
             </div>
 
             <div class="field">
               <label for="reg-city">Cidade *</label>
-              <input class="input" id="reg-city" type="text" required autocomplete="address-level2" placeholder="Ex.: Londrina">
-              <span class="field__error" id="err-reg-city"></span>
+              <input class="input" id="reg-city" type="text" required aria-describedby="err-reg-city" autocomplete="address-level2" placeholder="Ex.: Londrina">
+              <span class="field__error" id="err-reg-city" aria-live="polite"></span>
             </div>
 
             <div class="field full">
               <label for="reg-street">Logradouro (Rua / Avenida) *</label>
-              <input class="input" id="reg-street" type="text" required autocomplete="street-address" placeholder="Ex.: Rua das Flores">
-              <span class="field__error" id="err-reg-street"></span>
+              <input class="input" id="reg-street" type="text" required aria-describedby="err-reg-street" autocomplete="street-address" placeholder="Ex.: Rua das Flores">
+              <span class="field__error" id="err-reg-street" aria-live="polite"></span>
             </div>
 
             <div class="field">
               <label for="reg-number">Número *</label>
-              <input class="input" id="reg-number" type="text" required placeholder="Ex.: 240">
-              <span class="field__error" id="err-reg-number"></span>
+              <input class="input" id="reg-number" type="text" required aria-describedby="err-reg-number" placeholder="Ex.: 240">
+              <span class="field__error" id="err-reg-number" aria-live="polite"></span>
             </div>
 
             <div class="field">
@@ -226,13 +199,13 @@
 
             <div class="field">
               <label for="reg-district">Bairro *</label>
-              <input class="input" id="reg-district" type="text" required placeholder="Ex.: Centro">
-              <span class="field__error" id="err-reg-district"></span>
+              <input class="input" id="reg-district" type="text" required aria-describedby="err-reg-district" placeholder="Ex.: Centro">
+              <span class="field__error" id="err-reg-district" aria-live="polite"></span>
             </div>
 
             <div class="field">
               <label for="reg-uf">Estado (UF) *</label>
-              <select class="select" id="reg-uf" required autocomplete="address-level1">
+              <select class="select" id="reg-uf" required aria-describedby="err-reg-uf" autocomplete="address-level1">
                 <option value="PR" selected>PR - Paraná</option>
                 <option value="AC">AC - Acre</option>
                 <option value="AL">AL - Alagoas</option>
@@ -261,21 +234,21 @@
                 <option value="SE">SE - Sergipe</option>
                 <option value="TO">TO - Tocantins</option>
               </select>
-              <span class="field__error" id="err-reg-uf"></span>
+              <span class="field__error" id="err-reg-uf" aria-live="polite"></span>
             </div>
 
             <h3 class="auth-section-title full">3. Senha de acesso</h3>
 
             <div class="field">
               <label for="reg-password">Crie uma senha forte *</label>
-              <input class="input" id="reg-password" type="password" required autocomplete="new-password" placeholder="Mínimo 10 caracteres">
-              <span class="field__error" id="err-reg-password"></span>
+              <input class="input" id="reg-password" type="password" required aria-describedby="err-reg-password" autocomplete="new-password" placeholder="Mínimo 10 caracteres">
+              <span class="field__error" id="err-reg-password" aria-live="polite"></span>
             </div>
 
             <div class="field">
               <label for="reg-password2">Confirme sua senha *</label>
-              <input class="input" id="reg-password2" type="password" required autocomplete="new-password" placeholder="Repita a senha">
-              <span class="field__error" id="err-reg-password2"></span>
+              <input class="input" id="reg-password2" type="password" required aria-describedby="err-reg-password2" autocomplete="new-password" placeholder="Repita a senha">
+              <span class="field__error" id="err-reg-password2" aria-live="polite"></span>
             </div>
 
             <div class="full">
@@ -293,18 +266,18 @@
             <div class="consent-box full">
               <div class="field">
                 <label class="consent-item" for="reg-acceptTerms">
-                  <input id="reg-acceptTerms" type="checkbox" required>
+                  <input id="reg-acceptTerms" type="checkbox" required aria-describedby="err-reg-acceptTerms">
                   <span>Li e aceito os <a href="/termos-de-uso.html" target="_blank" rel="noopener noreferrer"><strong>Termos e Condições de Uso e Compra</strong></a> do Thaís de Paula Ateliê (incluindo as regras de produção sob demanda e pronta entrega). *</span>
                 </label>
-                <span class="field__error" id="err-reg-acceptTerms"></span>
+                <span class="field__error" id="err-reg-acceptTerms" aria-live="polite"></span>
               </div>
 
               <div class="field">
                 <label class="consent-item" for="reg-acceptLgpd">
-                  <input id="reg-acceptLgpd" type="checkbox" required>
+                  <input id="reg-acceptLgpd" type="checkbox" required aria-describedby="err-reg-acceptLgpd">
                   <span>Li e concordo com o <a href="/termo-lgpd.html" target="_blank" rel="noopener noreferrer"><strong>Termo de Consentimento para Tratamento de Dados Pessoais (LGPD)</strong></a>, autorizando a coleta e o armazenamento seguro do meu Nome, CPF e Endereço completo para execução das minhas compras. *</span>
                 </label>
-                <span class="field__error" id="err-reg-acceptLgpd"></span>
+                <span class="field__error" id="err-reg-acceptLgpd" aria-live="polite"></span>
               </div>
             </div>
 

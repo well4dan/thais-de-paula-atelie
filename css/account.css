@@ -11,58 +11,6 @@
   margin-bottom: var(--s-5);
 }
 
-.oauth-box {
-  display: grid;
-  gap: 0.55rem;
-  margin-top: var(--s-3);
-}
-
-.btn-google {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.65rem;
-  width: 100%;
-  min-height: 48px;
-  padding: 0.65rem 1.25rem;
-  border-radius: var(--r-pill);
-  border: 1px solid var(--line-strong);
-  background: var(--paper);
-  color: var(--ink);
-  font-weight: 600;
-  font-size: var(--t-sm);
-  cursor: pointer;
-  transition: background var(--d-fast) var(--ease), border-color var(--d-fast) var(--ease), transform var(--d-fast) var(--ease);
-}
-
-.btn-google:hover {
-  background: var(--paper-2);
-  border-color: var(--ink);
-}
-
-.btn-google:active {
-  transform: scale(0.99);
-}
-
-.auth-divider {
-  display: flex;
-  align-items: center;
-  gap: var(--s-3);
-  margin-block: var(--s-4);
-  font-size: var(--t-xs);
-  color: var(--ink-2);
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-}
-
-.auth-divider::before,
-.auth-divider::after {
-  content: "";
-  flex: 1;
-  height: 1px;
-  background: var(--line);
-}
-
 .auth-section-title {
   font-family: var(--f-display);
   font-size: 1.45rem;

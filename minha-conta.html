@@ -87,6 +87,13 @@
 
   <main id="conteudo" class="section page-main">
     <div class="container">
+      <div id="me-loading" class="bezel" style="max-width:540px;margin-inline:auto">
+        <div class="bezel__core checkout-step empty">
+          <p class="muted" role="status" aria-live="polite">Verificando sua sessão...</p>
+        </div>
+      </div>
+
+      <div id="me-content" hidden>
       <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:1rem">
         <div>
           <h1 class="section-title" id="me-greeting">Minha conta</h1>
@@ -105,44 +112,52 @@
             <form id="profile-form" class="form-grid" novalidate>
               <div class="field full">
                 <label for="me-name">Nome completo *</label>
-                <input class="input" id="me-name" type="text" required>
+                <input class="input" id="me-name" type="text" required aria-describedby="err-me-name" autocomplete="name">
+                <span class="field__error" id="err-me-name" aria-live="polite"></span>
               </div>
 
               <div class="field">
                 <label for="me-email">E-mail (identificador da conta)</label>
-                <input class="input" id="me-email" type="email" disabled>
+                <input class="input" id="me-email" type="email" disabled readonly>
+                <span class="field__hint">O e-mail identifica sua conta e não pode ser alterado nesta versão.</span>
               </div>
 
               <div class="field">
                 <label for="me-cpf">CPF (protegido por criptografia)</label>
-                <input class="input" id="me-cpf" type="text" disabled>
+                <input class="input" id="me-cpf" type="text" disabled aria-describedby="err-me-cpf">
+                <span class="field__error" id="err-me-cpf" aria-live="polite"></span>
               </div>
 
               <div class="field full">
                 <label for="me-phone">WhatsApp com DDD *</label>
-                <input class="input" id="me-phone" type="tel" required>
+                <input class="input" id="me-phone" type="tel" required aria-describedby="err-me-phone" autocomplete="tel">
+                <span class="field__error" id="err-me-phone" aria-live="polite"></span>
               </div>
 
               <h3 class="auth-section-title full">Endereço completo</h3>
 
               <div class="field">
                 <label for="me-cep">CEP *</label>
-                <input class="input" id="me-cep" type="text" inputmode="numeric" required>
+                <input class="input" id="me-cep" type="text" inputmode="numeric" required aria-describedby="err-me-cep" autocomplete="postal-code">
+                <span class="field__error" id="err-me-cep" aria-live="polite"></span>
               </div>
 
               <div class="field">
                 <label for="me-city">Cidade *</label>
-                <input class="input" id="me-city" type="text" required>
+                <input class="input" id="me-city" type="text" required aria-describedby="err-me-city" autocomplete="address-level2">
+                <span class="field__error" id="err-me-city" aria-live="polite"></span>
               </div>
 
               <div class="field full">
                 <label for="me-street">Logradouro (Rua / Avenida) *</label>
-                <input class="input" id="me-street" type="text" required>
+                <input class="input" id="me-street" type="text" required aria-describedby="err-me-street" autocomplete="street-address">
+                <span class="field__error" id="err-me-street" aria-live="polite"></span>
               </div>
 
               <div class="field">
                 <label for="me-number">Número *</label>
-                <input class="input" id="me-number" type="text" required>
+                <input class="input" id="me-number" type="text" required aria-describedby="err-me-number">
+                <span class="field__error" id="err-me-number" aria-live="polite"></span>
               </div>
 
               <div class="field">
@@ -152,12 +167,14 @@
 
               <div class="field">
                 <label for="me-district">Bairro *</label>
-                <input class="input" id="me-district" type="text" required>
+                <input class="input" id="me-district" type="text" required aria-describedby="err-me-district">
+                <span class="field__error" id="err-me-district" aria-live="polite"></span>
               </div>
 
               <div class="field">
                 <label for="me-uf">UF *</label>
-                <input class="input" id="me-uf" type="text" maxlength="2" required>
+                <input class="input" id="me-uf" type="text" maxlength="2" required aria-describedby="err-me-uf" autocomplete="address-level1">
+                <span class="field__error" id="err-me-uf" aria-live="polite"></span>
               </div>
 
               <div class="full" style="margin-top:0.5rem">
@@ -196,6 +213,7 @@
           </section>
         </div>
       </div>
+      </div>
     </div>
   </main>
 
@@ -204,16 +222,16 @@
       <h2>Excluir minha conta (LGPD)</h2>
     </div>
     <div class="dialog__body">
-      <p class="muted" style="font-size:var(--t-sm)">Esta ação revoga seu consentimento e apaga permanentemente seu CPF criptografado, endereço e sessões ativas. Digite sua senha atual para confirmar:</p>
+      <p class="muted" style="font-size:var(--t-sm)">Esta ação é <strong>definitiva e não pode ser desfeita</strong>: apaga permanentemente seu endereço, sessões ativas, CPF criptografado, telefone, nome e e-mail do cadastro e anonimiza os dados pessoais em eventuais pedidos vinculados (mantendo apenas os itens e totais mínimos sem identificação). Digite sua senha atual para confirmar:</p>
       <form id="delete-form" style="display:grid;gap:0.75rem;margin-top:1rem" novalidate>
         <div class="field">
           <label for="del-password">Sua senha atual *</label>
-          <input class="input" id="del-password" type="password" required autocomplete="current-password">
-          <span class="field__error" id="del-error"></span>
+          <input class="input" id="del-password" type="password" required aria-describedby="del-error" autocomplete="current-password">
+          <span class="field__error" id="del-error" aria-live="polite"></span>
         </div>
         <div style="display:flex;justify-content:flex-end;gap:0.5rem;margin-top:0.5rem">
           <button class="btn btn--sm btn--ghost" id="btn-cancel-delete" type="button">Cancelar</button>
-          <button class="btn btn--sm btn--rose" type="submit">Confirmar exclusão definitiva</button>
+          <button class="btn btn--sm btn--rose" id="btn-confirm-delete" type="submit">Confirmar exclusão definitiva</button>
         </div>
       </form>
     </div>

@@ -13,7 +13,6 @@ process.env.ADMIN_PASSWORD_HASH = hashPassword(TEST_ADMIN_PASSWORD);
 const { createAppServer } = await import("../server.mjs");
 const { pool, ensureDatabaseReady } = await import("../server/pg-pool.mjs");
 const { clearRateLimitsForTest } = await import("../server/auth-routes.mjs");
-const { upsertGoogleUserInPg, updateUserProfile, exportUserLgpdPackage, deleteAndAnonymizeUser } = await import("../server/db.mjs");
 
 function makeValidCpf(seed = "529982247") {
   const digits = seed.split("").map(Number);
@@ -828,152 +827,12 @@ test("Segurança de Autenticação, CPF, Endereço, Termos, LGPD, E-commerce e K
     await pool.query("DELETE FROM public.orders WHERE id IN ($1, $2)", [ordCambeId, ordSpId]);
   });
 
-  await t.test("12. Login com Google (Supabase Auth PKCE S256 + fallback OAuth direto, CSRF e LGPD sem senha)", async () => {
-    clearRateLimitsForTest();
-    const prevSbUrl = process.env.SUPABASE_URL;
-    const prevSbAnon = process.env.SUPABASE_ANON_KEY;
-    const prevId = process.env.GOOGLE_CLIENT_ID;
-    const prevSecret = process.env.GOOGLE_CLIENT_SECRET;
-
-    const googleSub = `gsub-${Date.now()}`;
-    const googleEmail = `google.cliente.${Date.now()}@exemplo.com.br`;
-    const createdIds = [];
-
-    try {
-      // 12a. Modo principal via Supabase Auth (PKCE S256)
-      process.env.SUPABASE_URL = "https://exemplo.supabase.co";
-      process.env.SUPABASE_ANON_KEY = "sb-anon-teste-key";
-      delete process.env.GOOGLE_CLIENT_ID;
-      delete process.env.GOOGLE_CLIENT_SECRET;
-
-      const sbProvRes = await fetch(`${baseUrl}/api/v1/auth/providers`);
-      assert.equal(sbProvRes.status, 200);
-      const sbProvBody = await sbProvRes.json();
-      assert.equal(sbProvBody.google, true);
-      assert.equal(sbProvBody.mode, "supabase");
-
-      const sbStartRes = await fetch(`${baseUrl}/api/v1/auth/google?next=/checkout.html`, { redirect: "manual" });
-      assert.equal(sbStartRes.status, 302);
-      const sbLoc = new URL(sbStartRes.headers.get("location") || "");
-      assert.equal(sbLoc.origin, "https://exemplo.supabase.co");
-      assert.equal(sbLoc.pathname, "/auth/v1/authorize");
-      assert.equal(sbLoc.searchParams.get("provider"), "google");
-      assert.equal(sbLoc.searchParams.get("code_challenge_method"), "s256");
-      assert.ok(sbLoc.searchParams.get("code_challenge"));
-      assert.match(sbLoc.searchParams.get("redirect_to") || "", /\/api\/v1\/auth\/google\/callback$/);
-      const sbCookie = sbStartRes.headers.get("set-cookie") || "";
-      assert.ok(sbCookie.includes("tp_google_oauth="));
-
-      // Callback sem cookie HttpOnly PKCE deve recusar
-      const sbNoCookieCb = await fetch(`${baseUrl}/api/v1/auth/google/callback?code=abc`, {
-        redirect: "manual",
-      });
-      assert.equal(sbNoCookieCb.status, 302);
-      assert.match(sbNoCookieCb.headers.get("location") || "", /erro=google_state/);
-
-      // 12b. Modo fallback OAuth Google direto (quando variáveis Supabase não estão definidas)
-      delete process.env.SUPABASE_URL;
-      delete process.env.SUPABASE_ANON_KEY;
-      process.env.GOOGLE_CLIENT_ID = "teste-client-id.apps.googleusercontent.com";
-      process.env.GOOGLE_CLIENT_SECRET = "teste-client-secret";
-
-      const provRes = await fetch(`${baseUrl}/api/v1/auth/providers`);
-      assert.equal(provRes.status, 200);
-      const provBody = await provRes.json();
-      assert.equal(provBody.google, true);
-      assert.equal(provBody.mode, "google_direct");
-
-      const startRes = await fetch(`${baseUrl}/api/v1/auth/google?next=/checkout.html`, { redirect: "manual" });
-      assert.equal(startRes.status, 302);
-      const loc = startRes.headers.get("location") || "";
-      const parsedLoc = new URL(loc);
-      assert.equal(parsedLoc.origin, "https://accounts.google.com");
-      assert.equal(parsedLoc.searchParams.get("code_challenge_method"), "S256");
-      assert.ok(parsedLoc.searchParams.get("state"));
-      const oauthCookie = startRes.headers.get("set-cookie") || "";
-      assert.ok(oauthCookie.includes("tp_google_oauth="));
-
-      // Callback com state adulterado deve recusar e limpar cookie
-      const badCb = await fetch(`${baseUrl}/api/v1/auth/google/callback?code=abc&state=forged-state`, {
-        redirect: "manual",
-        headers: { Cookie: oauthCookie.split(";")[0] },
-      });
-      assert.equal(badCb.status, 302);
-      assert.match(badCb.headers.get("location") || "", /erro=google_state/);
-
-      // Criação de usuário Google (sem senha e sem CPF inicialmente)
-      const gUser = await upsertGoogleUserInPg({
-        googleSub,
-        name: "Ana Google",
-        email: googleEmail,
-        avatarUrl: "https://lh3.googleusercontent.com/a/teste",
-        termsVersion: "v1.0-2026-11-05",
-        lgpdVersion: "v1.0-2026-11-05",
-        ip: "127.0.0.1",
-        userAgent: "node-test",
-        requestId: "test-google-1",
-      });
-      createdIds.push(gUser.id);
-      assert.equal(gUser.email, googleEmail);
-      assert.equal(gUser.authProvider, "google");
-      assert.equal(gUser.hasPassword, false);
-      assert.equal(gUser.hasCpf, false);
-
-      // Re-login com mesmo google_sub e e-mail diferente mantém mesma conta
-      const gUserAgain = await upsertGoogleUserInPg({
-        googleSub,
-        name: "Ana Google",
-        email: googleEmail,
-        termsVersion: "v1.0-2026-11-05",
-        lgpdVersion: "v1.0-2026-11-05",
-        ip: "127.0.0.1",
-        userAgent: "node-test",
-        requestId: "test-google-2",
-      });
-      assert.equal(gUserAgain.id, gUser.id);
-
-      // Exportação LGPD funciona mesmo sem CPF preenchido ainda
-      const pkgSemCpf = await exportUserLgpdPackage(gUser.id, "test-google-lgpd-1");
-      assert.equal(pkgSemCpf.holder.cpf, null);
-
-      // Usuário completa CPF e endereço no perfil
-      const cpfNovo = makeValidCpf(String(Math.floor(100000000 + Math.random() * 899999999)));
-      const updated = await updateUserProfile(gUser.id, {
-        name: "Ana Google Silva",
-        phone: "43998887766",
-        cpfDigits: cpfNovo,
-        address: {
-          cep: "86181-000",
-          street: "Av Brasil",
-          number: "120",
-          complement: "",
-          district: "Centro",
-          city: "Cambé",
-          uf: "PR",
-        },
-        requestId: "test-google-upd",
-      });
-      assert.equal(updated.hasCpf, true);
-
-      // Exportação LGPD agora inclui CPF descriptografado
-      const pkgComCpf = await exportUserLgpdPackage(gUser.id, "test-google-lgpd-2");
-      assert.equal((pkgComCpf.holder.cpf || "").replace(/\D+/g, ""), cpfNovo);
-
-      // Exclusão LGPD para conta Google exige confirmDelete=true (sem precisar senha local)
-      assert.equal(await deleteAndAnonymizeUser({ userId: gUser.id, password: "", confirmDelete: false, requestId: "test-g-del-0" }), false);
-      assert.equal(await deleteAndAnonymizeUser({ userId: gUser.id, password: "", confirmDelete: true, requestId: "test-g-del-1" }), true);
-    } finally {
-      if (prevSbUrl === undefined) delete process.env.SUPABASE_URL;
-      else process.env.SUPABASE_URL = prevSbUrl;
-      if (prevSbAnon === undefined) delete process.env.SUPABASE_ANON_KEY;
-      else process.env.SUPABASE_ANON_KEY = prevSbAnon;
-      if (prevId === undefined) delete process.env.GOOGLE_CLIENT_ID;
-      else process.env.GOOGLE_CLIENT_ID = prevId;
-      if (prevSecret === undefined) delete process.env.GOOGLE_CLIENT_SECRET;
-      else process.env.GOOGLE_CLIENT_SECRET = prevSecret;
-      if (createdIds.length) {
-        await pool.query("DELETE FROM public.users WHERE id = ANY($1::uuid[])", [createdIds]).catch(() => {});
-      }
-    }
+  await t.test("12. Rotas de login com Google removidas recusam acesso (401/404) sem redirecionamento", async () => {
+    const provRes = await fetch(`${baseUrl}/api/v1/auth/providers`, { redirect: "manual" });
+    assert.ok(provRes.status === 401 || provRes.status === 404);
+    const gRes = await fetch(`${baseUrl}/api/v1/auth/google`, { redirect: "manual" });
+    assert.ok(gRes.status === 401 || gRes.status === 404);
+    const cbRes = await fetch(`${baseUrl}/api/v1/auth/google/callback?code=abc`, { redirect: "manual" });
+    assert.ok(cbRes.status === 401 || cbRes.status === 404);
   });
 });

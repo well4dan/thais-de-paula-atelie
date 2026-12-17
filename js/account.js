@@ -46,45 +46,12 @@ function updatePasswordChecklist(pw) {
   }
 }
 
-const GOOGLE_ERROR_MESSAGES = {
-  google_not_configured: "Login com Google ainda não está configurado neste servidor (configure SUPABASE_URL e SUPABASE_ANON_KEY na Vercel/Supabase).",
-  google_cancelled: "Autorização com Google cancelada. Você pode tentar novamente quando quiser.",
-  google_state: "Sessão de login com Google expirada ou inválida. Tente novamente.",
-  google_failed: "Não foi possível concluir o login com Google agora. Tente novamente em instantes.",
-};
-
-function handleGoogleCallbackFeedback() {
-  const errCode = params().get("erro");
-  if (!errCode) return;
-  const msg = GOOGLE_ERROR_MESSAGES[errCode];
-  if (msg) {
-    const errBox = $("#google-auth-error");
-    if (errBox) {
-      errBox.textContent = msg;
-      errBox.hidden = false;
-    }
-    toast(msg, "error");
-  }
-  const cleanUrl = new URL(location.href);
-  cleanUrl.searchParams.delete("erro");
-  history.replaceState(null, "", `${cleanUrl.pathname}${cleanUrl.search}`);
-}
-
 async function init() {
   const existing = await fetchCurrentUser();
   if (existing) {
     location.href = nextUrl();
     return;
   }
-
-  handleGoogleCallbackFeedback();
-
-  $$("[data-google-login]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      btn.disabled = true;
-      location.href = `/api/v1/auth/google?next=${encodeURIComponent(nextUrl())}`;
-    });
-  });
 
   if (params().get("aba") === "cadastro") {
     switchTab("register");
@@ -94,14 +61,75 @@ async function init() {
     btn.addEventListener("click", () => switchTab(btn.dataset.authTab));
   });
 
-  // Máscaras em tempo real
+  // Máscaras e limpeza/revalidação em tempo real
+  const validateRegField = (field) => {
+    const val = ($(`#reg-${field}`)?.value || "").trim();
+    switch (field) {
+      case "name":
+        return setFieldError("reg", "name", val.length < 3 || !val.includes(" ") ? "Informe seu nome e sobrenome completos." : "");
+      case "cpf":
+        return setFieldError("reg", "cpf", !isValidCpf(val) ? "CPF inválido. Confira os 11 dígitos." : "");
+      case "email":
+        return setFieldError("reg", "email", !isEmail(val) ? "Informe um e-mail válido." : "");
+      case "phone":
+        return setFieldError("reg", "phone", onlyDigits(val).length < 10 ? "Informe um WhatsApp com DDD." : "");
+      case "cep":
+        return setFieldError("reg", "cep", onlyDigits(val).length !== 8 ? "Informe um CEP com 8 dígitos." : "");
+      case "street":
+        return setFieldError("reg", "street", val.length < 3 ? "Informe o logradouro (rua ou avenida)." : "");
+      case "number":
+        return setFieldError("reg", "number", !val ? "Informe o número." : "");
+      case "district":
+        return setFieldError("reg", "district", val.length < 2 ? "Informe o bairro." : "");
+      case "city":
+        return setFieldError("reg", "city", val.length < 2 ? "Informe a cidade." : "");
+      case "uf":
+        return setFieldError("reg", "uf", val.toUpperCase().length !== 2 ? "Selecione o estado (UF)." : "");
+      case "password":
+        return setFieldError("reg", "password", !passwordStrength($(`#reg-password`)?.value || "").valid ? "A senha precisa cumprir os 5 requisitos de segurança." : "");
+      case "password2":
+        return setFieldError("reg", "password2", ($(`#reg-password2`)?.value || "") !== ($(`#reg-password`)?.value || "") ? "A confirmação de senha não confere." : "");
+      case "acceptTerms":
+        return setFieldError("reg", "acceptTerms", !$(`#reg-acceptTerms`)?.checked ? "Aceite os Termos de Uso do site para concluir o cadastro." : "");
+      case "acceptLgpd":
+        return setFieldError("reg", "acceptLgpd", !$(`#reg-acceptLgpd`)?.checked ? "Aceite o Termo de Consentimento LGPD para concluir o cadastro." : "");
+      default:
+        return true;
+    }
+  };
+
+  for (const field of ["email", "password"]) {
+    const inp = $(`#login-${field}`);
+    inp?.addEventListener("input", () => {
+      if (inp.getAttribute("aria-invalid") === "true") {
+        const msg = field === "email"
+          ? (!isEmail(inp.value.trim()) ? "Informe um e-mail válido." : "")
+          : (!inp.value ? "Digite sua senha." : "");
+        setFieldError("login", field, msg);
+      }
+    });
+  }
+
+  for (const field of ["name", "email", "cep", "street", "number", "district", "city", "uf", "password2", "acceptTerms", "acceptLgpd"]) {
+    const inp = $(`#reg-${field}`);
+    const evt = field === "uf" || field.startsWith("accept") ? "change" : "input";
+    inp?.addEventListener(evt, () => {
+      if (inp.getAttribute("aria-invalid") === "true") validateRegField(field);
+    });
+    inp?.addEventListener("blur", () => {
+      if (inp.value || inp.getAttribute("aria-invalid") === "true") validateRegField(field);
+    });
+  }
+
   $("#reg-cpf")?.addEventListener("input", (e) => {
     e.target.value = maskCpf(e.target.value);
-    setFieldError("reg", "cpf", "");
+    if (e.target.getAttribute("aria-invalid") === "true") validateRegField("cpf");
+    else setFieldError("reg", "cpf", "");
   });
   $("#reg-phone")?.addEventListener("input", (e) => {
     e.target.value = maskPhone(e.target.value);
-    setFieldError("reg", "phone", "");
+    if (e.target.getAttribute("aria-invalid") === "true") validateRegField("phone");
+    else setFieldError("reg", "phone", "");
   });
   bindCepLookup({
     cepSelector: "#reg-cep",
@@ -115,11 +143,14 @@ async function init() {
       setFieldError("reg", "street", "");
       setFieldError("reg", "district", "");
       setFieldError("reg", "city", "");
+      setFieldError("reg", "uf", "");
     },
   });
   $("#reg-password")?.addEventListener("input", (e) => {
     updatePasswordChecklist(e.target.value);
-    setFieldError("reg", "password", "");
+    if (e.target.getAttribute("aria-invalid") === "true") validateRegField("password");
+    else setFieldError("reg", "password", "");
+    if ($("#reg-password2")?.getAttribute("aria-invalid") === "true") validateRegField("password2");
   });
 
   // Login submit
